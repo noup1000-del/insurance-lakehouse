@@ -1,0 +1,9 @@
+.databricks/
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.env
+.databrickscfg
+# Generated source files belong in the landing volume, not in Git
+/generator/output/

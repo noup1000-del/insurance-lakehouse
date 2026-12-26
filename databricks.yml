@@ -1,0 +1,50 @@
+# The workspace host is left out on purpose: it comes from your CLI profile
+# or from DATABRICKS_HOST, so this public repo does not expose it.
+bundle:
+  name: insurance-lakehouse
+
+include:
+  - resources/*.yml
+
+variables:
+  catalog:
+    description: Unity Catalog catalog, one per environment
+  landing_schema:
+    description: Schema that holds the landing volume
+    default: landing
+  bronze_schema:
+    description: Schema for the raw multiplex table
+    default: bronze
+  silver_schema:
+    description: Schema for typed and historised tables per entity and domain
+    default: silver
+  quarantine_schema:
+    description: Schema for rejected rows and the reason they were rejected
+    default: quarantine
+  gold_schema:
+    description: Schema for the star schema and KPIs
+    default: gold
+  landing_volume:
+    description: Volume that receives the raw source files
+    default: files
+
+experimental:
+  # Dev has its own catalog, so schemas need no dev_<user>_ prefix (ADR 0001).
+  skip_name_prefix_for_schema: true
+
+targets:
+  dev:
+    default: true
+    mode: development
+    variables:
+      catalog: insurance_dev
+
+  prod:
+    mode: production
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+    run_as:
+      # Runs as whoever deploys. Revisit in Phase 2, when GitHub Actions deploys.
+      user_name: ${workspace.current_user.userName}
+    variables:
+      catalog: insurance_prod
