@@ -34,7 +34,7 @@ Domains per entity: customers, policies, claims, payments. Leadership needs one 
    - Built-in messiness: updates over time, deletes, duplicates, nulls, invalid codes, invalid UTF-8, late/out-of-order records, schema drift (a new column, a type change), different code lists per entity, unknown event types
 2. **Landing**: raw files in a Unity Catalog volume
 3. **Bronze (multiplex)**: one raw event table with source, entity, event type, operation, ingest time, file name, and payload as **VARIANT**. Auto Loader with schema evolution and a rescued data column.
-4. **Quality gate**: expectations (warn / drop / fail), quarantine tables with the reason recorded
+4. **Quality gate**: expectations that only count (never fail: that writes the row to the event log, ADR 0003), quarantine tables with the reason recorded
 5. **Silver**: fan-out per domain and entity from the multiplex table, typed columns extracted from VARIANT, code mapping to one standard, dedup, **AUTO CDC** into SCD1 and SCD2 (handles out-of-order changes)
 6. **Gold**: star schema with conformed dimensions (dim_customer SCD2, dim_policy, dim_product, dim_entity, dim_date) and facts (fact_claims, fact_premium); surrogate keys, an unknown member (-1), informational PK/FK constraints; KPI **materialized views** and **metric views** (claims ratio, premium per entity, claim handling time)
 7. **Consumption**: dashboard, a Delta sink for an external consumer, Iceberg-readable gold (UniForm)
