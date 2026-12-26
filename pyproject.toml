@@ -20,6 +20,7 @@ package = false
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+builtins = ["spark"]  # provided by the pipeline runtime
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "ANN"]
@@ -30,3 +31,6 @@ select = ["E", "F", "I", "B", "UP", "ANN"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src", "."]
+# Data tests need a deployed workspace. Run them with: pytest -m data
+addopts = "-m 'not data'"
+markers = ["data: checks deployed tables"]

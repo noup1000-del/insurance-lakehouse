@@ -1,0 +1,13 @@
+# Which tables each entity delivers, and how. The pipeline creates its flows and tables from this.
+#   feed: snapshot = every row, every day, as CSV
+#         cdc      = changes only, as JSON Lines
+entities:
+  life:
+    feed: snapshot
+    domains: [customers, policies, claims, payments]
+  syariah:
+    feed: cdc
+    domains: [customers, policies, claims, payments]
+  general:
+    feed: cdc
+    domains: [customers, policies, claims, payments]

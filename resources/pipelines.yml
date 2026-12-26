@@ -1,0 +1,16 @@
+resources:
+  pipelines:
+    # One pipeline for all layers: Free Edition allows one active pipeline per type (ADR 0002)
+    insurance_lakehouse:
+      name: insurance_lakehouse
+      catalog: ${var.catalog}
+      schema: ${resources.schemas.bronze.name}
+      serverless: true
+      root_path: ../src   # makes src/common importable
+      libraries:
+        - glob:
+            include: ../src/bronze/**
+      configuration:
+        insurance.landing_path: /Volumes/${var.catalog}/${var.landing_schema}/${resources.volumes.landing_files.name}
+        insurance.bronze_schema: ${resources.schemas.bronze.name}
+        insurance.config_path: ${workspace.file_path}/config
