@@ -125,6 +125,7 @@ Tested in dev on 2026-12-26 with small tables and fictional people ([experiments
 Also confirmed:
 
 - With the keyed-hash filter, late rows and a returning snapshot row stayed out of all four tables.
+- The snapshot function in this test used a `collect`, which Databricks warns about in the event log. Silver uses SQL with a version query and a `LEFT ANTI JOIN` instead, tested in [ADR 0004](0004-quarantine-and-snapshots.md).
 - A person who was deleted by the source but not erased by us was handled correctly by AUTO CDC, which confirms the cause in section 5.
 - After a landing file was rewritten under the same name, a normal run did not read it again, and a full refresh loaded only the cleaned version.
 - `skipChangeCommits` kept the stream running after rows were deleted from its source.

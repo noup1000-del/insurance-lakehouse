@@ -19,6 +19,9 @@ def not_erased(df: DataFrame) -> DataFrame:
 
 
 def next_snapshot(latest: int | None) -> tuple[DataFrame, int] | None:
+    # Do not copy this. `.first()` is a collect, which pipelines do not support in this place: the
+    # event log warns about it. It works here only because `snapshots` is outside the pipeline.
+    # The replacement is SQL with a version query: see ADR 0004 and experiments/snapshots.
     snapshots = spark.table(f"{SCHEMA}.snapshots").where(F.col("version") > (latest or 0))
     version = snapshots.agg(F.min("version")).first()[0]
     if version is None:
