@@ -15,6 +15,9 @@ only added at seed4. Now the filter is there from the start, so to see Carol com
 seed3, first take `not_erased` out of pipeline.py.
 """
 
+# This script plays the source systems and the erasure job. It only changes tables of its own
+# schema; the pipeline runs separately, between the steps. It is not part of the lakehouse flow. See
+# ADR 0003.
 import base64
 import hmac
 import json
@@ -26,15 +29,19 @@ from concurrent.futures import ThreadPoolExecutor
 
 from databricks.connect import DatabricksSession
 
+# The bundle in this folder creates this schema and volume.
 S = "insurance_dev.erasure_test"
 FILES = "/Volumes/insurance_dev/erasure_test/files"
 TARGETS = ("snapshot_scd1", "snapshot_scd2", "cdc_scd1", "cdc_scd2")
 
+# On Databricks compute these variables point to the local Spark session. Databricks Connect must
+# start its own serverless session, so they are removed for this process.
 for name in ("SPARK_REMOTE", "SPARK_CONNECT_MODE_ENABLED", "DATABRICKS_CLUSTER_ID"):
     os.environ.pop(name, None)
 spark = DatabricksSession.builder.serverless(True).getOrCreate()
 
 
+# Runs one statement and returns the rows or the error as text: some steps are expected to fail.
 def sql(query: str) -> str:
     try:
         return str([tuple(row) for row in spark.sql(query).collect()])
@@ -42,12 +49,14 @@ def sql(query: str) -> str:
         return "ERROR " + str(error).split("JVM stacktrace")[0].strip()[:300]
 
 
+# Runs independent statements at the same time, because each one waits on the server.
 def many(queries: list[str]) -> None:
     with ThreadPoolExecutor(6) as pool:
         for query, result in zip(queries, pool.map(sql, queries), strict=True):
             print(f"{query.replace(S + '.', '')[:95]}\n    {result[:900]}")
 
 
+# Overwrites a file in the volume under the same name, as an erasure in landing would do.
 def put_file(name: str, lines: str) -> None:
     with tempfile.TemporaryDirectory() as folder:
         path = os.path.join(folder, name)
@@ -66,12 +75,14 @@ def log_erasure(customer_id: int) -> None:
     print("log", sql(f"INSERT INTO {S}.erasure_log VALUES ('{digest}')"))
 
 
+# The contents of all targets, to compare before and after a step.
 def show() -> None:
     order = {"1": "id", "2": "id, __START_AT"}
     many([f"SELECT * FROM {S}.{t} ORDER BY {order[t[-1]]}" for t in TARGETS])
     many([f"SELECT * FROM {S}.raw_files ORDER BY id, file"])
 
 
+# The first data: two snapshots, and the same history as CDC rows. Alice and Carol change.
 def seed1() -> None:
     sql(f"CREATE TABLE {S}.snapshots (version INT, id INT, name STRING)")
     sql(f"CREATE TABLE {S}.cdc_events (seq INT, op STRING, id INT, name STRING)")
@@ -99,6 +110,11 @@ def seed2() -> None:
     )
 
 
+# The erasure itself, in the order of ADR 0003: clean the file, delete in every table, then remove
+# the data from storage. DELETE only marks rows (deletion vectors); REORG ... APPLY (PURGE) rewrites
+# the files without them; VACUUM removes the old files once they are older than the retention of 7
+# days.
+# Exam: Ensuring Data Security and Compliance (REORG PURGE, VACUUM, time travel).
 def erase() -> None:
     put_file("p1.json", '{"id":1,"name":"Alice"}\n')
     tables = ("snapshots", "cdc_events", "raw_files", *TARGETS)

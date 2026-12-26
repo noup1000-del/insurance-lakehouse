@@ -14,21 +14,29 @@ option B. To see option A being refused:
     databricks bundle run snapshot_test --var python_flows=collect --validate-only
 """
 
+# This script plays the source: it copies Life rows from bronze into its own table, in steps, so
+# that new days arrive in the same run in which silver reads them. It never writes to bronze. See
+# ADR 0004.
 import os
 import sys
 
 from databricks.connect import DatabricksSession
 from life import TABLES
 
+# The schema of the experiment, the bronze table it copies from, and an extra day that does not
+# exist in the real data.
 S = "insurance_dev.snapshot_test"
 BRONZE = "insurance_dev.bronze.raw_events"
 NEXT_DAY = "2026-02-01"
 
+# On Databricks compute these variables point to the local Spark session. Databricks Connect must
+# start its own serverless session, so they are removed for this process.
 for name in ("SPARK_REMOTE", "SPARK_CONNECT_MODE_ENABLED", "DATABRICKS_CLUSTER_ID"):
     os.environ.pop(name, None)
 spark = DatabricksSession.builder.serverless(True).getOrCreate()
 
 
+# Copies the given days. The pipeline reads source_rows as a stream, so rows are only ever added.
 def load(first_day: str, last_day: str) -> None:
     spark.sql(f"CREATE TABLE IF NOT EXISTS {S}.erasure_log (customer_hash STRING)")
     spark.sql(f"""CREATE TABLE IF NOT EXISTS {S}.source_rows
@@ -47,6 +55,8 @@ def add_day(condition: str) -> None:
         WHERE ingest_date = '2026-01-30' AND crc32(coalesce({keys}, '')) % 2 {condition}""")
 
 
+# A cut-off delivery. crc32 of the key splits the rows the same way every time, so that `rest`
+# delivers exactly the missing ones.
 def half() -> None:
     add_day("= 0")
 

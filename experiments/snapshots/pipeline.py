@@ -1,8 +1,18 @@
 """Three ways to feed AUTO CDC from snapshot, all behind the same quality gate (ADR 0004).
 
-A. py_*:  a Python function that reads the gate     (dependency not visible, needs collect)
+Place in the flow: none. A throwaway experiment on a copy of the Life rows, kept so that the choice
+in ADR 0004 can be repeated. The real gate is src/quality/gate.py.
+
+A. py_*:  a Python function that reads the gate     (refused by Databricks)
 B. mv_*:  a materialized view, passed by name       (dependency visible, one snapshot per run)
-C. sql_*: SQL with a version query, in snapshot_flows.sql
+C. sql_*: SQL with a version query, in snapshot_flows.sql (the choice)
+
+Steps:
+1. gate and quarantine check the rows.
+2. snapshot_days says which days are complete.
+3. create_flows defines A and B for each table; C is plain SQL.
+
+Exam: Data Transformation, Cleansing, and Quality (AUTO CDC from snapshot, expectations).
 """
 
 from datetime import date
@@ -13,6 +23,7 @@ from pyspark.sql import DataFrame
 
 SCHEMA = spark.conf.get("test.schema")
 
+# One CASE per rule: the name of the rule for a bad row, otherwise null.
 rules = []
 for table, (key, codes, _) in TABLES.items():
     code_list = ", ".join(f"'{code}'" for code in codes.split())
@@ -25,12 +36,14 @@ rules.append("CASE WHEN contains(to_json(payload), '\ufffd') THEN 'invalid_utf8'
 
 
 @dp.table
+# A streaming table: each source row is checked once.
 def gate() -> DataFrame:
     source = spark.readStream.option("skipChangeCommits", "true").table(f"{SCHEMA}.source_rows")
     return source.selectExpr("*", f"array_compact(array({', '.join(rules)})) AS reasons")
 
 
 @dp.table
+# The rejected rows. skipChangeCommits keeps the stream running when rows are deleted.
 def quarantine() -> DataFrame:
     stream = spark.readStream.option("skipChangeCommits", "true").table("gate")
     return stream.where("size(reasons) > 0")
@@ -38,6 +51,7 @@ def quarantine() -> DataFrame:
 
 @dp.materialized_view
 @dp.expect("snapshot_is_complete", "is_complete")
+# The expectation only warns: it makes an incomplete day visible, and the row is kept.
 def snapshot_days() -> DataFrame:
     return spark.sql(f"""
         SELECT *, coalesce(keys >= {MIN_SHARE} * lag(keys) OVER (
@@ -49,6 +63,7 @@ def snapshot_days() -> DataFrame:
               FROM gate WHERE size(reasons) = 0 GROUP BY ALL)""")
 
 
+# A function, so that the nested functions keep the right `table`. Databricks calls them later.
 def create_flows(table: str) -> None:
     key = TABLES[table][0]
 
@@ -59,6 +74,8 @@ def create_flows(table: str) -> None:
             return None
         return spark.sql(complete_snapshot(table, f"{SCHEMA}.gate", f"DATE'{day}'")), day
 
+    # Option A. Databricks calls it outside the graph, so it may not read a table of this pipeline:
+    # REFERENCE_DLT_DATASET_OUTSIDE_QUERY_DEFINITION.
     def next_snapshot(latest: date | None) -> tuple[DataFrame, date] | None:
         days = spark.table(f"{SCHEMA}.gate").where(f"event_type = '{table}'")
         if latest:
@@ -77,6 +94,8 @@ def create_flows(table: str) -> None:
         )
 
     @dp.materialized_view(name=f"complete_{table}")
+    # Option B. The view holds one snapshot, that of the last day. Days that arrive together become
+    # one change, so loading history in one run is not possible.
     def complete() -> DataFrame:
         latest = f"(SELECT max(ingest_date) FROM gate WHERE event_type = '{table}')"
         return spark.sql(complete_snapshot(table, "gate", latest))
@@ -93,6 +112,8 @@ for table in TABLES:
 
 @dp.materialized_view
 @dp.expect_or_fail("snapshot_is_complete", "is_complete")
+# Never do this with personal data: when this expectation failed, Databricks wrote a complete
+# customer row to the event log (ADR 0003). It is kept to show what was tested.
 def checked_customers() -> DataFrame:
     """The stop for option B: fail when the last day has too few keys."""
     latest = "(SELECT max(ingest_date) FROM gate WHERE event_type = 'customers')"
