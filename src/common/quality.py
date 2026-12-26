@@ -102,8 +102,16 @@ def parse_quality(raw: dict[str, Any], tables: list[SourceTable]) -> QualityConf
     return QualityConfig(rules, snapshots["gap_days"], snapshots["min_key_share"], accepted)
 
 
-def parse_codes(raw: dict[str, Any]) -> Codes:
-    return Codes(status=raw["status"], claim_event_types=raw["claim_event_types"])
+# Checks that every table with a status has a code list. Without this check, a new table in
+# domains.yml without codes would give the SQL `IN ()`, and a syntax error that names no table.
+def parse_codes(raw: dict[str, Any], tables: list[SourceTable]) -> Codes:
+    codes = Codes(status=raw["status"], claim_event_types=raw["claim_event_types"])
+    for table in tables:
+        if table.feed != "event" and not codes.status.get(table.entity, {}).get(table.domain):
+            raise ValueError(f"code_mappings: no status codes for {table.entity}.{table.domain}")
+    if not codes.claim_event_types:
+        raise ValueError("code_mappings: claim_event_types is empty")
+    return codes
 
 
 # Readers for the two config files. The pipeline passes the path that the bundle sets.
@@ -111,11 +119,12 @@ def load_quality(path: Path, tables: list[SourceTable]) -> QualityConfig:
     return parse_quality(yaml.safe_load(path.read_text(encoding="utf-8")), tables)
 
 
-def load_codes(path: Path) -> Codes:
-    return parse_codes(yaml.safe_load(path.read_text(encoding="utf-8")))
+def load_codes(path: Path, tables: list[SourceTable]) -> Codes:
+    return parse_codes(yaml.safe_load(path.read_text(encoding="utf-8")), tables)
 
 
-# Values for a SQL IN (...) list. An empty list gives `IN ()`, which is not valid SQL.
+# Values for a SQL IN (...) list. An empty list gives `IN ()`, which is not valid SQL; parse_codes
+# refuses that earlier.
 def _text_list(values: list[str]) -> str:
     return ", ".join(f"'{value}'" for value in values)
 

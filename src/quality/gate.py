@@ -44,7 +44,7 @@ QUARANTINE = spark.conf.get("insurance.quarantine_schema")
 CONFIG = Path(spark.conf.get("insurance.config_path"))
 TABLES = load_domains(CONFIG / "domains.yml")
 QUALITY = load_quality(CONFIG / "quality_rules.yml", TABLES)
-CODES = load_codes(CONFIG / "code_mappings.yml")
+CODES = load_codes(CONFIG / "code_mappings.yml", TABLES)
 CHECKED = f"{BRONZE}.checked_events"
 
 

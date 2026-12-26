@@ -17,6 +17,7 @@ from common.quality import (
     expectations,
     load_codes,
     load_quality,
+    parse_codes,
     parse_quality,
     rule_sql,
     snapshot_days_sql,
@@ -26,7 +27,7 @@ from generator.sources import load_sources
 
 ROOT = Path(__file__).parent.parent
 TABLES = load_domains(ROOT / "config" / "domains.yml")
-CODES = load_codes(ROOT / "config" / "code_mappings.yml")
+CODES = load_codes(ROOT / "config" / "code_mappings.yml", TABLES)
 QUALITY = load_quality(ROOT / "config" / "quality_rules.yml", TABLES)
 RULES = {rule.name: rule for rule in QUALITY.rules}
 
@@ -45,6 +46,14 @@ def test_handwritten_codes_match_the_source_systems():
             delivered = {str(code): value for value, code in table.codes["status"].items()}
             assert CODES.status[entity][domain] == delivered, f"{entity}.{domain}"
     assert set(CODES.claim_event_types) == set(EVENT_TYPES.values())
+
+
+# Proves that a table without status codes is refused by name, and not with a SQL syntax error.
+def test_table_without_codes_is_rejected():
+    raw = yaml.safe_load((ROOT / "config" / "code_mappings.yml").read_text(encoding="utf-8"))
+    del raw["status"]["life"]["claims"]
+    with pytest.raises(ValueError, match=r"life\.claims"):
+        parse_codes(raw, TABLES)
 
 
 # Proves that each source is checked with its own key name and its own codes.
