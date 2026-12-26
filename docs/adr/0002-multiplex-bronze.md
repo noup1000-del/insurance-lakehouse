@@ -1,0 +1,60 @@
+# ADR 0002: Multiplex bronze with VARIANT payloads
+
+- **Status:** Proposed
+- **Date:** 2026-12-26
+
+## Context
+
+Bronze must keep every source row exactly as received, for three entities with different formats (CSV snapshots, JSON Lines) and different field names. New columns and type changes must not stop ingestion, and rejected rows must be traceable to their file.
+
+Databricks Free Edition allows "[one active pipeline per pipeline type](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations)".
+
+## Decision 1: one table for all sources
+
+All rows go to one streaming table, `bronze.raw_events`, with the source row in a `VARIANT` column.
+
+The alternative was one bronze table per entity and domain. That gives simpler queries, but every new source needs a new table. With one table, silver reads from the same large table for every domain, so it is clustered by `entity`, `event_type` and `ingest_date`.
+
+| Column | Content |
+|---|---|
+| `entity`, `event_type`, `ingest_date` | From the landing path |
+| `operation`, `sequence_ts` | From CDC rows; null for snapshots and events |
+| `payload` | The source row as `VARIANT` |
+| `_rescued_data` | CSV values that do not fit the known columns |
+| `_corrupt_record` | Original text of a row that could not be parsed properly |
+| `_file_path`, `_ingested_at` | Full path, because file names repeat across entities; load time |
+
+## Decision 2: JSON and CSV take different routes into VARIANT
+
+Auto Loader can load a whole record into one `VARIANT` column with the `singleVariantColumn` option. We tested it on our own files:
+
+| | JSON | CSV |
+|---|---|---|
+| Values | Types as sent | **Types are guessed: `007` becomes `7`** |
+| Rescued data | Not supported ([docs](https://docs.databricks.com/aws/en/ingestion/variant)) | Not supported |
+| Malformed rows | Null payload, text in `_corrupt_record` | Partial payload, text in `_corrupt_record` |
+
+We found no option that turns off the guessing for CSV, and a raw layer must not lose leading zeros. Therefore:
+
+- **JSON** uses `singleVariantColumn`, in one flow for all entities.
+- **CSV** is read as text columns, with schema evolution and rescued data, and then packed into `VARIANT`. Each CSV table has its own flow, because each has its own columns. The flows are generated from `config/domains.yml`.
+
+## Decision 3: one pipeline for bronze, silver and gold
+
+This stays within the Free Edition limit. The documentation does not define "pipeline type", so we assume that all our pipelines count as the same type. The trade-off is that the layers cannot be deployed separately, although a run can be limited to selected tables.
+
+## Consequences
+
+- Bronze rejects nothing. Duplicates and faulty rows are kept, and the quality gate decides.
+- In CSV payloads every value is a string, in JSON payloads values keep their JSON type. Silver casts both.
+- A new CSV column stops its flow once; the pipeline then restarts with the new column. JSON changes need no restart.
+- Bytes that are not valid UTF-8 are replaced by `U+FFFD` when the file is read. Silver can detect that character, but the original byte exists only in the landing file.
+- A new JSON source needs no change in bronze. A new CSV source needs one entry in `config/domains.yml`.
+- Bronze contains personal data, so an erasure must also remove it here and in the landing files.
+
+## References
+
+- [Ingest data as VARIANT](https://docs.databricks.com/aws/en/ingestion/variant)
+- [Auto Loader options](https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/auto-loader/options)
+- [Auto Loader schema evolution](https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/auto-loader/schema)
+- [append_flow](https://docs.databricks.com/aws/en/ldp/developer/ldp-python-ref-append-flow)
