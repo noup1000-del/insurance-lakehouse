@@ -24,7 +24,8 @@ def test_bronze_has_every_row_of_every_landing_file(spark, bundle_vars, request)
         .collect()
     )
     source = {
-        path: count - path.endswith(".csv")  # minus the header line
+        # Batch reads give dbfs:/Volumes/..., Auto Loader gives /Volumes/...
+        path.removeprefix("dbfs:"): count - path.endswith(".csv")  # minus the header line
         for path, count in lines
         if in_range(path)
     }
