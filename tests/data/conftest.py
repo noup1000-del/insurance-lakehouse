@@ -27,4 +27,6 @@ def spark():
     # On Databricks compute these point at the local session, and Connect cannot use them.
     for name in ("SPARK_REMOTE", "SPARK_CONNECT_MODE_ENABLED", "DATABRICKS_CLUSTER_ID"):
         os.environ.pop(name, None)
-    return DatabricksSession.builder.serverless(True).getOrCreate()
+    session = DatabricksSession.builder.serverless(True).getOrCreate()
+    session.conf.set("spark.sql.session.timeZone", "UTC")  # the source systems use UTC
+    return session
