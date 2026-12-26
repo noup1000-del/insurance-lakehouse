@@ -1,0 +1,46 @@
+# Throwaway test for ADR 0003, separate from the main bundle. Remove with: databricks bundle destroy
+bundle:
+  name: erasure-experiment
+
+variables:
+  catalog:
+    default: insurance_dev
+  schema:
+    default: erasure_test
+  secret_scope:
+    default: erasure-test
+
+experimental:
+  skip_name_prefix_for_schema: true
+
+targets:
+  dev:
+    default: true
+    mode: development
+
+resources:
+  schemas:
+    test:
+      name: ${var.schema}
+      catalog_name: ${var.catalog}
+      comment: Throwaway schema for the erasure tests of ADR 0003
+  volumes:
+    files:
+      name: files
+      catalog_name: ${var.catalog}
+      schema_name: ${resources.schemas.test.name}
+      volume_type: MANAGED
+  pipelines:
+    erasure_test:
+      name: erasure_test
+      catalog: ${var.catalog}
+      schema: ${resources.schemas.test.name}
+      serverless: true
+      continuous: false
+      libraries:
+        - file:
+            path: pipeline.py
+      configuration:
+        test.schema: ${var.catalog}.${var.schema}
+        test.volume: /Volumes/${var.catalog}/${var.schema}/files
+        test.secret_scope: ${var.secret_scope}
