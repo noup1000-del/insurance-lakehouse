@@ -6,6 +6,7 @@ resources:
       catalog: ${var.catalog}
       schema: ${resources.schemas.bronze.name}
       serverless: true
+      continuous: false   # triggered: load what is new, then stop
       root_path: ../src   # makes src/common importable
       libraries:
         - glob:

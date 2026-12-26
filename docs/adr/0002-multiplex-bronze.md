@@ -1,6 +1,6 @@
 # ADR 0002: Multiplex bronze with VARIANT payloads
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-26
 
 ## Context
@@ -43,12 +43,20 @@ We found no option that turns off the guessing for CSV, and a raw layer must not
 
 This stays within the Free Edition limit. The documentation does not define "pipeline type", so we assume that all our pipelines count as the same type. The trade-off is that the layers cannot be deployed separately, although a run can be limited to selected tables.
 
+## Decision 4: landing files are kept
+
+The pipeline never moves or deletes landing files. They are the only copy of the original bytes, because reading replaces invalid UTF-8, and they allow bronze to be rebuilt with a full refresh. The one exception is an erasure request, which must also remove the person's data from these files. The trade-off is that everything is stored twice.
+
+## Decision 5: triggered mode
+
+The pipeline runs in triggered mode: each run loads the files that arrived since the last one, then stops. Continuous mode would lower latency but use compute all the time, and Free Edition has a daily compute quota. Sources deliver daily, or every few hours for claim events, so scheduled runs are enough.
+
 ## Consequences
 
 - Bronze rejects nothing. Duplicates and faulty rows are kept, and the quality gate decides.
 - In CSV payloads every value is a string, in JSON payloads values keep their JSON type. Silver casts both.
 - A new CSV column stops its flow once; the pipeline then restarts with the new column. JSON changes need no restart.
-- Bytes that are not valid UTF-8 are replaced by `U+FFFD` when the file is read. Silver can detect that character, but the original byte exists only in the landing file.
+- Bytes that are not valid UTF-8 are replaced by `U+FFFD` when the file is read. Silver can detect that character, but the original byte exists only in the landing file (decision 4).
 - A new JSON source needs no change in bronze. A new CSV source needs one entry in `config/domains.yml`.
 - Bronze contains personal data, so an erasure must also remove it here and in the landing files.
 
