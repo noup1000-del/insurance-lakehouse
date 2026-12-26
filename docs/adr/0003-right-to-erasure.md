@@ -37,9 +37,18 @@ The main question is how a deletion in bronze gets past the streams that read it
 
 Option A, with option B as the fallback if a silver table cannot be cleaned directly.
 
-### 1. An erasure log drives everything
+### 1. An erasure log with keyed hashes drives everything
 
-A table `governance.erasure_log` holds one row per request: entity, customer ID, the related policy IDs, the request time, and the completion time per layer. It contains keys only, no names or national IDs. This adds a `governance` schema to ADR 0001.
+A table `governance.erasure_log` holds one row per request and key: entity, kind of key, keyed hash, key version, request time, and completion time per layer. The `governance` schema is added to ADR 0001.
+
+**No plain IDs.** Each ID is stored as `HMAC-SHA256(secret, "<entity>:<kind>:<id>")`. A plain hash would not protect anything here: our IDs are sequential, so anyone could hash all of them and compare. With a secret key that is not possible.
+
+- The secret lives in a secret scope, one per environment, never in code.
+- The hashes are still personal data in the legal sense, because whoever has the secret can test a known ID. The log is therefore restricted as well.
+- **The secret cannot simply be replaced**, because the plain IDs are gone and the hashes cannot be recalculated. A new secret gets a new key version, and the old one stays as long as its rows do. If a secret is lost, those rows no longer block anything.
+- Databricks refuses to store a value made with `secret()` through SQL `INSERT`, so the job calculates the hashes in Python. Reading and deleting can use `hmac()` in SQL.
+
+**Restricted access.** Only the identity that runs the pipeline and the erasure job can read the `governance` schema and the secret scope. Privileges are inherited downwards in Unity Catalog, so nobody may get `SELECT` on the whole catalog; access is granted per schema.
 
 The log is needed for as long as landing files are kept, because it is what prevents erased data from coming back.
 
@@ -51,22 +60,22 @@ Within the entity of the request:
 2. Claims, payments and claim events by the policy IDs found in step 1.
 3. Customer rows with a blank key by the national ID found in step 1.
 
-The keys are collected and saved in the log **before** anything is deleted, because the policies are the only link to the claims and payments.
+The hashes of these keys are saved in the log **before** anything is deleted, because the policies are the only link to the claims and payments. The hash of the national ID is removed when the request is closed.
 
-A request covers one entity. The same person can be a customer of another entity, which is a separate legal entity and needs its own request.
+Claims and payments are deleted too, as the source does. A request covers one entity: the same person can be a customer of another entity, which is a separate legal entity and needs its own request.
 
 ### 3. Order of work
 
 A scheduled job, at most once a day and only when there are open requests:
 
-1. **Run the pipeline**, so that silver has processed the source's own delete rows.
+1. **Run the pipeline**, so that silver has processed the source's own delete rows. In our test, someone deleted from a snapshot table while still in the source came back in the next run.
 2. **Landing files:** rewrite the files without the person's rows, under the same name. Auto Loader does not read a changed file again by default ([docs](https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/auto-loader/faq)). This comes before bronze, because a full refresh would otherwise load the data again.
 3. **Bronze, quarantine and silver:** `DELETE` the rows of the keys in the log. Databricks supports this on streaming tables and on [AUTO CDC targets](https://docs.databricks.com/aws/en/ldp/cdc-advanced).
 4. **Gold:** refresh. Materialized views process deletions in their sources by themselves.
 5. **Purge:** `REORG TABLE ... APPLY (PURGE)` on each changed table. Deletion vectors are on, so `DELETE` only marks rows as removed.
 6. **Verify**, and record the completion time in the log.
 
-Delete rows from the source (`op = D`) and the erasure request itself stay in bronze. They contain only a key, and show that the erasure happened.
+When the request is closed, the erasure request itself and the source's delete rows for the customer and policies are removed from landing and bronze as well. They contain plain IDs, which would undo the hashing in the log. From then on, the log is the proof that the erasure happened.
 
 ### 4. Streaming readers
 
@@ -78,12 +87,12 @@ It is **not** safe for silver tables that AUTO CDC writes to, because there it w
 
 ### 5. Late rows
 
-A row held back at the source can arrive after the erasure. Two measures:
+A row held back at the source can arrive after the erasure. AUTO CDC normally blocks such a row, because it keeps a hidden marker for each deleted key. **Our own `DELETE` removes that marker.** In our test, one late row then brought an erased customer back as an active customer. Two measures:
 
-- Silver leaves out rows whose customer or policy is in the erasure log, except delete rows.
+- Silver leaves out rows whose customer or policy is in the erasure log. This filter is essential, not an extra safety. It applies to CDC and snapshots.
 - The job repeats the search for recent requests, so late rows also disappear from landing and bronze.
 
-AUTO CDC remembers deleted keys for a limited time, two days by default ([docs](https://docs.databricks.com/aws/en/ldp/developer/ldp-python-ref-apply-changes)). Our late rows can take three days, so silver sets this to seven days. This is also needed without erasure.
+The markers for normal deletes are kept for a limited time, two days by default ([docs](https://docs.databricks.com/aws/en/ldp/developer/ldp-python-ref-apply-changes)). Our late rows can take three days, so silver sets this to seven days. This is also needed without erasure.
 
 ### 6. VACUUM and retention
 
@@ -91,24 +100,36 @@ Deleted rows remain in old files, and in time travel, until VACUUM removes those
 
 - **Retention stays at the default of 7 days.** For streaming tables and materialized views, 7 days is also the minimum that [predictive optimization](https://docs.databricks.com/aws/en/optimizations/predictive-optimization) keeps.
 - **Predictive optimization runs VACUUM.** It is enabled on our bronze schema. Its documentation does not mention `REORG ... PURGE`, so the job does that itself.
-- **An erasure is complete only when VACUUM has run**, so at least 7 days after the purge. The job checks this before it closes the request.
+- **An erasure is complete only when VACUUM has run**, so at least 7 days after the purge. The job checks this before it closes the request. `VACUUM` can also be run by hand on these tables, but a shorter period than the retention is refused.
 
 ## Consequences
 
 - Data disappears from queries within a day, and from storage after a little over a week. Whether that meets the legal deadline must be checked by a legal expert. The same goes for insurance records that must be kept by law; here we follow the source, which deletes everything.
 - Removing claims and payments changes past totals in gold. Reports from before and after an erasure can differ.
 - The count check still works, because the same rows leave landing and bronze. The fault check needs to leave out erased records.
+- Silver depends on the erasure log and the secret: without them, the pipeline cannot run.
 - Landing files are no longer strictly unchangeable: an erasure is the only process that may rewrite them.
 - Copies outside the lakehouse, such as exports or the planned external sink, are not covered and need their own process.
 
-## To test before this is built
+## Test results
 
-The documentation does not answer these questions clearly:
+Tested in dev on 2026-12-26 with small tables and fictional people ([experiments/erasure](../../experiments/erasure)). This ADR stays Proposed until the open points are settled.
 
-1. Direct deletes are documented for AUTO CDC targets, but not for targets of AUTO CDC **from snapshot**, which Life uses. Do they work there, without the next run failing or restoring the rows? If not, option B applies to those tables.
-2. Do the remembered deleted keys in an AUTO CDC target contain more than the key?
-3. Can VACUUM be run by hand on a pipeline's streaming table, or only by predictive optimization?
-4. Does overwriting a file in a managed volume leave an old version behind in storage?
+| Question | Result |
+|---|---|
+| 1. Do direct deletes work on AUTO CDC targets, including those filled **from snapshot**? | **Yes**, for SCD1 and SCD2. The next runs succeeded and did not restore the person, as long as the source no longer had them |
+| 2. Do hidden markers keep more than the key? | **Could not be seen, but does not matter:** `DELETE` also removes the hidden marker. That is why late rows need the filter (section 5) |
+| 3. Can VACUUM be run by hand on a pipeline's streaming table? | **Yes**, it is accepted. **Open:** whether the old data is really gone can only be checked after 7 days, from 2027-01-02 |
+| 4. Does overwriting a file in a managed volume leave an old version in storage? | **Open.** It cannot be seen from the workspace, and the [documentation](https://docs.databricks.com/aws/en/data-governance/unity-catalog/object-storage-lifecycle) only describes dropping a whole volume |
+
+Also confirmed:
+
+- With the keyed-hash filter, late rows and a returning snapshot row stayed out of all four tables.
+- A person who was deleted by the source but not erased by us was handled correctly by AUTO CDC, which confirms the cause in section 5.
+- After a landing file was rewritten under the same name, a normal run did not read it again, and a full refresh loaded only the cleaned version.
+- `skipChangeCommits` kept the stream running after rows were deleted from its source.
+
+For question 4 we can ask Databricks, or accept it as a known limit of Free Edition. With customer-managed storage, the bucket's versioning settings would decide.
 
 ## References
 
