@@ -51,6 +51,18 @@ The pipeline never moves or deletes landing files. They are the only copy of the
 
 The pipeline runs in triggered mode: each run loads the files that arrived since the last one, then stops. Continuous mode would lower latency but use compute all the time, and Free Edition has a daily compute quota. Sources deliver daily, or every few hours for claim events, so scheduled runs are enough.
 
+## Considered alternative: SDP-META
+
+[SDP-META](https://docs.databricks.com/aws/en/ldp/developer/sdp-meta) (formerly DLT-META) is a Databricks Labs framework that builds bronze and silver pipelines from onboarding files in JSON or YAML. It covers Auto Loader sources, expectations, bronze quarantine tables and AUTO CDC, so it follows the same metadata-driven idea as this project.
+
+We write our own small config-driven code instead, because:
+
+- Databricks provides it for exploration only, without formal support or SLAs.
+- Its [project page](https://github.com/databrickslabs/dlt-meta) mentions neither `VARIANT` payloads nor several sources sharing one multiplex table, the two choices this bronze layer rests on. We did not test whether it can be made to work.
+- The purpose of this project is to learn and show how declarative pipelines work, which a framework would hide.
+
+The trade-off is that we build and maintain quarantine and CDC logic that SDP-META already has. It is worth reconsidering for a team that onboards many similar sources with one table per source.
+
 ## Consequences
 
 - Bronze rejects nothing. Duplicates and faulty rows are kept, and the quality gate decides.
@@ -65,4 +77,5 @@ The pipeline runs in triggered mode: each run loads the files that arrived since
 - [Ingest data as VARIANT](https://docs.databricks.com/aws/en/ingestion/variant)
 - [Auto Loader options](https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/auto-loader/options)
 - [Auto Loader schema evolution](https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/auto-loader/schema)
+- [SDP-META](https://docs.databricks.com/aws/en/ldp/developer/sdp-meta)
 - [append_flow](https://docs.databricks.com/aws/en/ldp/developer/ldp-python-ref-append-flow)
