@@ -1,6 +1,6 @@
 # ADR 0001: Naming convention for Unity Catalog objects
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-26
 
 ## Context
@@ -36,10 +36,13 @@ Option A.
 | Gold KPI materialized view | `kpi_<measure>` | `gold.kpi_claims_ratio` |
 | Gold metric view | `mv_<subject>` | `gold.mv_claims` |
 
+Gold tables are **consolidated across entities**, not split per entity. There is one `gold.dim_customer` and one `gold.fact_claims`, each with an `entity` column, and row filters on that column limit what each entity's users can see. Shared dimensions such as `dim_date` have no `entity` column.
+
 Rules:
 
 - Names are lowercase `snake_case`. Entity codes are `life`, `syariah` and `general`.
 - Silver domains are plural (`customers`); dimensions are singular (`dim_customer`).
+- Source business keys are only unique within an entity, so gold identifies a row by `entity` plus the business key.
 - Source business keys end in `_id`, gold surrogate keys in `_key`.
 - Technical columns added by the platform start with an underscore, for example `_ingested_at`.
 - Table names never contain the environment. Code reads catalog, schemas and volume from bundle variables.
@@ -48,7 +51,7 @@ Rules:
 
 - Promoting to prod changes the catalog variable and nothing else.
 - Privileges are inherited from catalog to schema to table, so access can be granted per layer. Quarantine has its own schema because rejected rows can contain unmasked personal data.
-- **Entity separation is not enforced by the schema.** In silver it relies on per-table grants, and in consolidated gold tables on row filters. Option B would have given a stronger boundary.
+- **Entity separation is not enforced by the schema.** In silver it relies on per-table grants. In gold it relies on row filters, so a gold table without its filter exposes every entity's rows; tests must check that the filters are in place. Option B would have given a stronger boundary.
 - **Dev and prod share a workspace**, so they are separated by catalog privileges only. With an account that allows it, prod would get its own workspace and a workspace-bound catalog.
 - Bundle development mode normally prefixes schema names with the developer's name. That is switched off because dev already has its own catalog. With several developers, it should be switched back on.
 - The two catalogs are created once, outside the bundle, so that `bundle destroy` cannot drop them. Schemas and the landing volume are managed by the bundle.
