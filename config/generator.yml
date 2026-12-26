@@ -1,10 +1,16 @@
 # Settings for the synthetic source data. All people and policies are fictional.
+#
+# Place in the flow: before landing. Read by generator/config.py, which refuses unknown settings.
+# Small on purpose: Free Edition has a daily quota. More customers or days make every layer larger.
+#
 # Rates are probabilities per record per day unless stated otherwise.
 
+# The same seed and settings always give the same files, so a run can be repeated.
 seed: 20260101
 start_date: 2026-01-01   # day 1: the initial load
 days: 30
 
+# Day 1: the insurer already exists, with customers, running policies and payment history.
 population:
   customers: 2000             # per entity, on day 1
   second_policy_share: 0.3    # share of initial customers with two policies
@@ -12,6 +18,7 @@ population:
   payment_history_days: 90    # how far back initial payments go
   open_claim_share: 0.03      # share of initial policies with an open claim
 
+# Every later day. These changes become the CDC rows, and the versions in SCD2.
 daily:
   new_customers: 5            # count per day, each with one policy
   new_policies: 3             # count per day, for existing customers
@@ -26,6 +33,7 @@ daily:
 # their records, every N days. Everything else ends with a status change.
 erasure_every_days: 8
 
+# The life of a payment: due, perhaps overdue, and then paid or never paid.
 payments:
   max_delay_days: 14          # days between due date and payment
   overdue_after_days: 10

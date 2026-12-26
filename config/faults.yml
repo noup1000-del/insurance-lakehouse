@@ -1,3 +1,8 @@
+# What goes wrong in the source data, on purpose.
+#
+# Place in the flow: before landing, and only for the generator (generator/faults.py). The data tests
+# compare what bronze and the quality gate found with the manifest of these faults (ADR 0004).
+#
 # Faults injected into the clean source files. Rates are per row, and a row
 # gets at most one fault. Erasure requests are never touched.
 
@@ -11,16 +16,22 @@ rates:
     duplicate: 0.01
     late: 0.02            # arrives in a later file, so out of order
     null_key: 0.003       # never on deletes, so that every erasure gets through
+    # The code and the event type that no source system uses.
     invalid_code: 0.003
   events:
     duplicate: 0.02
     unknown_event: 0.02   # an extra event of an unknown type
 
+# A late row arrives this many days later: [lowest, highest]. Silver must keep its delete markers
+# longer than the highest value (ADR 0003).
 late_days: [1, 3]
 invalid_code: "??"
 unknown_event_type: CLAIM_TELEPATHY
 
+# Schema drift: the source changes its format without telling us.
+# Exam: Data Ingestion & Acquisition (schema evolution).
 drift:
+  # Auto Loader stops the flow once and restarts it with the new column.
   new_columns:
     - {entity: life, domain: customers, column: loyalty_tier, from_day: 10, values: [BRONZE, SILVER, GOLD]}
   # Amounts change from numbers to text, such as "1.500.000". Uses model field names.

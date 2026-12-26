@@ -1,4 +1,8 @@
 # Throwaway test for ADR 0003, separate from the main bundle. Remove with: databricks bundle destroy
+#
+# Place in the flow: none. It creates its own schema, volume and pipeline, so that nothing here can
+# change the lakehouse. A bundle of its own has its own state: destroying it leaves the main one alone.
+# The options are explained in ../../databricks.yml and ../../resources/pipelines.yml.
 bundle:
   name: erasure-experiment
 
@@ -7,10 +11,13 @@ variables:
     default: insurance_dev
   schema:
     default: erasure_test
+  # Only the name of the scope. The secret itself is made by hand and is never in the repo.
   secret_scope:
     default: erasure-test
 
 experimental:
+  # Without this, development mode would name the schema dev_<user>_erasure_test, and the paths
+  # below would be wrong.
   skip_name_prefix_for_schema: true
 
 targets:
@@ -40,6 +47,7 @@ resources:
       libraries:
         - file:
             path: pipeline.py
+      # Read in pipeline.py with spark.conf.get().
       configuration:
         test.schema: ${var.catalog}.${var.schema}
         test.volume: /Volumes/${var.catalog}/${var.schema}/files

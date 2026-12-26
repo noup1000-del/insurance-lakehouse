@@ -1,13 +1,18 @@
+# Checks that run on every `git commit`, before the code reaches GitHub. Install them once with
+# `pre-commit install`. A failing check stops the commit.
+#
 # Local hooks use the ruff version from the project environment,
 # so the editor, the hooks and CI all run the same one.
 repos:
   - repo: local
     hooks:
+      # Finds errors and unused code, and fixes what it safely can.
       - id: ruff-check
         name: ruff check
         entry: ruff check --fix
         language: system
         types_or: [python, pyi]
+      # Gives all code the same layout, so that a diff shows only real changes.
       - id: ruff-format
         name: ruff format
         entry: ruff format

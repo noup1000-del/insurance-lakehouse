@@ -1,4 +1,8 @@
 # Throwaway test for ADR 0004, separate from the main bundle. Remove with: databricks bundle destroy
+#
+# Place in the flow: none. It creates its own schema and pipeline and only reads bronze, so that
+# nothing here can change the lakehouse. It is not deployed any more; the results are in ADR 0004.
+# The options are explained in ../../databricks.yml and ../../resources/pipelines.yml.
 bundle:
   name: snapshot-experiment
 
@@ -12,6 +16,8 @@ variables:
     default: "false"
 
 experimental:
+  # Without this, development mode would name the schema dev_<user>_snapshot_test, and the names
+  # below would be wrong.
   skip_name_prefix_for_schema: true
 
 targets:
@@ -32,11 +38,13 @@ resources:
       schema: ${resources.schemas.test.name}
       serverless: true
       continuous: false
+      # Python and SQL files can define tables in the same pipeline.
       libraries:
         - file:
             path: pipeline.py
         - file:
             path: snapshot_flows.sql
+      # Python reads these with spark.conf.get(). SQL uses them as ${test.schema}.
       configuration:
         test.schema: ${var.catalog}.${var.schema}
         test.python_flows: ${var.python_flows}

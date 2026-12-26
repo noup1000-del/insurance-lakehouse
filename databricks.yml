@@ -1,11 +1,29 @@
+# The bundle: everything that is deployed to Databricks, described as code.
+#
+# Place in the flow: it surrounds all layers. It creates the schemas and the landing volume, and
+# deploys the pipeline, the job and the alert. See ADR 0001 for the names.
+#
+# How it is read:
+# 1. `include` adds the files in resources/.
+# 2. `variables` are the values that differ per environment or that are used in several places.
+# 3. `targets` are the environments. `databricks bundle deploy -t dev` fills in the variables of dev
+#    and creates or changes only what differs from the last deployment.
+#
+# Exam: Debugging and Deploying (Declarative Automation Bundles, targets, variables).
+
 # The workspace host is left out on purpose: it comes from your CLI profile
 # or from DATABRICKS_HOST, so this public repo does not expose it.
 bundle:
+  # Identifies the deployment, together with the target. A new name would be a new deployment, and
+  # the old resources would stay behind.
   name: insurance-lakehouse
 
+# One file per kind of resource, so that a change is easy to review.
 include:
   - resources/*.yml
 
+# Used as ${var.<name>}. A variable without a default must get a value in every target, so a
+# forgotten one fails in `bundle validate`. The descriptions below explain each one.
 variables:
   catalog:
     description: Unity Catalog catalog, one per environment
@@ -32,6 +50,7 @@ variables:
     default: files
   warehouse_id:
     description: SQL warehouse that runs the alert query
+    # Finds the ID by name at deploy time. An ID in this file would only work in one workspace.
     lookup:
       warehouse: Serverless Starter Warehouse
 
@@ -40,23 +59,34 @@ experimental:
   skip_name_prefix_for_schema: true
 
 targets:
+  # Development. The default, so that a forgotten `-t` never touches prod.
   dev:
     default: true
+    # Changes how resources are deployed: names get the prefix [dev <user>], the pipeline runs in
+    # development mode, schedules are paused, and the deployment lock is off.
+    # Without it, a schedule in dev would really start.
     mode: development
     variables:
       catalog: insurance_dev
 
   prod:
+    # Checks the settings before deploying, for example that the pipeline is not in development mode
+    # and that it is clear who runs it. No name prefix, and schedules are active.
     mode: production
     workspace:
+      # Where the deployed files are stored. Set explicitly, so that it is clear which copy prod
+      # uses.
       root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+    # The identity that the pipeline and the job run as. It needs access to all layers.
     run_as:
       # Runs as whoever deploys. Revisit in Phase 2, when GitHub Actions deploys.
       user_name: ${workspace.current_user.userName}
     variables:
       catalog: insurance_prod
     resources:
-      # Refuse any deploy or destroy that would delete production data
+      # prevent_destroy: refuse any deploy or destroy that would delete production data. Dev does not
+      # have it, so that dev can be removed and built again. Without it, renaming a schema here could
+      # delete the old one with all its tables.
       schemas:
         landing: {lifecycle: {prevent_destroy: true}}
         bronze: {lifecycle: {prevent_destroy: true}}

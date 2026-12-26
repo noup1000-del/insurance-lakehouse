@@ -1,3 +1,6 @@
+# The Python project for local work: dependencies, the linter (ruff) and the tests (pytest).
+# The pipeline on Databricks does not use this file; there, serverless provides Spark and PyYAML.
+
 [project]
 name = "insurance-lakehouse"
 version = "0.1.0"
@@ -7,7 +10,10 @@ requires-python = "==3.12.*"
 dependencies = ["pyyaml>=6.0"]
 
 [dependency-groups]
+# Only needed to develop and test, not to run the generator.
 dev = [
+    # Runs Spark code from a local machine on serverless compute. The version must match the Python
+    # and serverless version above.
     "databricks-connect==18.3.*",
     "pre-commit",
     "pytest",
@@ -15,6 +21,7 @@ dev = [
 ]
 
 [tool.uv]
+# This is not a library that gets installed; the code is used from this folder.
 package = false
 
 [tool.ruff]
@@ -23,13 +30,16 @@ target-version = "py312"
 builtins = ["spark"]  # provided by the pipeline runtime
 
 [tool.ruff.lint]
+# E and F: errors, I: import order, B: likely bugs, UP: modern syntax, ANN: type hints required
 select = ["E", "F", "I", "B", "UP", "ANN"]
 
 [tool.ruff.lint.per-file-ignores]
+# Tests may leave out type hints.
 "tests/*" = ["ANN"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# `src` makes `common` importable, as root_path does in the pipeline. `.` does it for `generator`.
 pythonpath = ["src", "."]
 # Data tests need a deployed workspace. Run them with: pytest -m data
 addopts = "-m 'not data'"

@@ -1,18 +1,37 @@
+# The pipeline that builds the tables of all layers.
+#
+# Place in the flow: landing -> bronze -> quality gate, and later silver and gold. This file says how
+# the pipeline runs; the tables themselves are in src/. See ADR 0002.
+#
+# Exam: Debugging and Deploying (bundle resources), Developing Code (Lakeflow Spark Declarative
+# Pipelines).
 resources:
   pipelines:
     # One pipeline for all layers: Free Edition allows one active pipeline per type (ADR 0002)
     insurance_lakehouse:
+      # The name in the workspace. The key above is only the name inside this bundle.
       name: insurance_lakehouse
+      # Default catalog and schema: a table name without them ends up here. That is why the code can
+      # say `bronze.raw_events` and still write to the right environment.
       catalog: ${var.catalog}
+      # Refers to the schema resource and not to a plain name, so that the bundle creates the schema
+      # first.
       schema: ${resources.schemas.bronze.name}
+      # Databricks chooses and scales the compute. Free Edition has no other option.
       serverless: true
-      continuous: false   # triggered: load what is new, then stop
+      # Triggered: load what is new, then stop. `true` would keep running and use quota all day.
+      # Exam: Cost & Performance Optimisation (triggered versus continuous).
+      continuous: false
+      # The folder that is added to the Python path, so that `from common...` works in every file.
       root_path: ../src   # makes src/common importable
+      # The files that define tables and flows. Order does not matter: Databricks reads them all and
+      # derives the order of the tables from what they read.
       libraries:
         - glob:
             include: ../src/bronze/**
         - glob:
             include: ../src/quality/**
+      # Values for the code, read with spark.conf.get(). This keeps names and paths out of src/.
       configuration:
         insurance.landing_path: /Volumes/${var.catalog}/${var.landing_schema}/${resources.volumes.landing_files.name}
         insurance.bronze_schema: ${resources.schemas.bronze.name}

@@ -155,8 +155,7 @@ def broken_rules_sql(
     names = [rule_sql(rule, tables, codes) for rule in rules if rule.action == action]
     if action == "quarantine":
         known = " OR ".join(f"({is_table(table)})" for table in tables)
-        # IS NOT TRUE also catches null, for example when the entity could not be read from the
-        # path.
+        # IS NOT TRUE also catches null, so that no row can slip through the comparison.
         names.append(f"CASE WHEN ({known}) IS NOT TRUE THEN '{UNKNOWN_SOURCE}' END")
     # array() holds one entry per rule: its name, or null when the row is fine. array_compact
     # removes the nulls, so a good row has an empty array and size() = 0.

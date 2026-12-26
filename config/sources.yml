@@ -1,4 +1,9 @@
 # How each entity's source system presents its data.
+#
+# Place in the flow: before landing, and only for the generator (generator/sources.py). The pipeline
+# must not read this file: it has its own handwritten mappings in config/code_mappings.yml, so that a
+# mistake on one side is found by the tests.
+#
 #   feed:   snapshot = every row, every day, as CSV
 #           cdc      = changes only, as JSON Lines
 #   fields: source field name -> field in generator/model.py
@@ -8,6 +13,7 @@
 event_batch_hours: 4   # claim events are written in one file per batch
 
 entities:
+  # Full snapshots as CSV, with one-letter codes. Finding changes and deletes is our job.
   life:
     feed: snapshot
     tables:
@@ -30,6 +36,8 @@ entities:
         codes:
           status: {DUE: D, OVERDUE: O, PAID: P}
 
+  # CDC with Indonesian codes and its own terms: participant instead of customer, contribution
+  # instead of premium. tabarru_flag says whether the policy pays into the shared risk fund.
   syariah:
     feed: cdc
     tables:
@@ -52,6 +60,7 @@ entities:
         codes:
           status: {DUE: JATUH_TEMPO, OVERDUE: TERLAMBAT, PAID: LUNAS}
 
+  # CDC with numeric codes. From day 15, its amounts arrive as text (config/faults.yml).
   general:
     feed: cdc
     tables:

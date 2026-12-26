@@ -1,5 +1,12 @@
 # Rules of the quality gate between bronze and silver (ADR 0004).
 #
+# How it is used: src/common/quality.py turns each rule into SQL, and src/quality/gate.py runs it on
+# every bronze row. A row can break several rules, and all of them are stored.
+# Gotcha: rows that were checked before keep their old result when a rule changes. Only a full refresh
+# of `bronze.checked_events` checks them again.
+#
+# Exam: Data Transformation, Cleansing, and Quality (expectations, quarantine).
+#
 # condition:   SQL that is true for a BAD row. It can use the bronze columns and these names:
 #                {key}         the business key in the payload
 #                {status}      the status in the payload
@@ -13,11 +20,15 @@
 # There is no action that stops the pipeline: a failing expectation writes the whole row, with its
 # personal data, to the event log (ADR 0003).
 rules:
+  # Without a key, a row cannot be matched to a record. `deletes: true`, because a delete without a
+  # key deletes nothing, and nobody would know.
   null_key:
     action: quarantine
     applies_to: all
     deletes: true
     condition: "{key} IS NULL OR trim({key}) = ''"
+  # Also catches a missing status. Silver could not translate such a code, and gold would count the
+  # row in no category.
   invalid_code:
     action: quarantine
     applies_to: tables
@@ -26,6 +37,7 @@ rules:
     action: quarantine
     applies_to: all
     condition: "contains(to_json(payload), '\uFFFD')"
+  # A type we do not know may be a new process at the source. Someone should look at it.
   unknown_event:
     action: quarantine
     applies_to: claim_events
@@ -39,11 +51,13 @@ rules:
     action: quarantine
     applies_to: erasure_requests
     condition: "payload:customer_id::string IS NULL OR trim(payload:customer_id::string) = ''"
+  # The row could not be parsed, so its values cannot be trusted.
   corrupt_record:
     action: quarantine
     applies_to: all
     deletes: true
     condition: "_corrupt_record IS NOT NULL"
+  # A readable row with values that did not fit. The rest of the row is good, so it may continue.
   rescued_data:
     action: warn
     applies_to: all

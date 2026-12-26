@@ -1,3 +1,16 @@
+# The job that runs the pipeline and checks the result, and the alert it uses (ADR 0004).
+#
+# Place in the flow: it starts landing -> bronze -> quality gate, and then looks at
+# `bronze.snapshot_days`.
+#
+# Steps:
+# 1. Task `load` runs one update of the pipeline.
+# 2. Task `check_waiting_snapshots` runs the query of the alert and sends an email if it finds
+#    something.
+#
+# Exam: Monitoring and Alerting (SQL alerts), Debugging and Deploying (Lakeflow Jobs, task
+# dependencies).
+#
 # A refused Life snapshot makes silver wait, but the pipeline run still ends as completed.
 # This job runs the pipeline and then checks for waiting days, so that waiting is never silent.
 # Run it with: databricks bundle run load_and_check
@@ -5,15 +18,18 @@ resources:
   jobs:
     load_and_check:
       name: load_and_check
+      # One run at a time. A second one would only wait for the same pipeline.
       max_concurrent_runs: 1
       tasks:
         - task_key: load
           pipeline_task:
             pipeline_id: ${resources.pipelines.insurance_lakehouse.id}
         - task_key: check_waiting_snapshots
+          # Without this, both tasks would start together and the check would see the previous load.
           depends_on:
             - task_key: load
-          run_if: ALL_DONE   # also check when the pipeline failed
+          # Also check when the pipeline failed. The default, ALL_SUCCESS, would skip the check then.
+          run_if: ALL_DONE
           alert_task:
             alert_id: ${resources.alerts.waiting_snapshots.id}
             warehouse_id: ${var.warehouse_id}
@@ -26,6 +42,8 @@ resources:
       display_name: "Insurance lakehouse (${bundle.target}): snapshot is waiting"
       warehouse_id: ${var.warehouse_id}
       # Table names, dates and counts only: the result is sent by email
+      # One row with a count, and the names of the waiting days. count(*) always gives a row, also
+      # when nothing is waiting.
       query_text: |
         SELECT
           count(*) AS waiting_days,
@@ -34,12 +52,14 @@ resources:
             'none') AS waiting
         FROM ${var.catalog}.${resources.schemas.bronze.name}.snapshot_days
         WHERE NOT is_accepted
+      # The alert is triggered when waiting_days > 0.
       evaluation:
         source: {name: waiting_days}
         comparison_operator: GREATER_THAN
         threshold:
           value: {double_value: 0}
         empty_result_state: ERROR   # the query always returns one row
+      # The subject and the text of the email. {{...}} is filled in by Databricks.
       custom_summary: "{{ALERT_NAME}}"
       custom_description: |
         Silver waits for these snapshots, because too many keys are missing: {{QUERY_RESULT_TABLE}}

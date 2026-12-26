@@ -1,7 +1,17 @@
 # Schemas and landing volume (ADR 0001). The catalogs are created by hand, outside the bundle.
+#
+# Place in the flow: one schema per layer, so that access can be granted per layer. Tables are not
+# listed here: the pipeline creates and owns those.
+#
+# The order in the file does not matter. The bundle creates a resource first when another one refers
+# to it with ${resources...}.
+#
+# Exam: Data Governance (Unity Catalog hierarchy, inherited privileges, managed volumes).
 resources:
   schemas:
     landing:
+      # The variable gives the schema its name; catalog_name decides in which environment it is. The
+      # other schemas below work the same way. The comments are visible in Catalog Explorer.
       name: ${var.landing_schema}
       catalog_name: ${var.catalog}
       comment: Raw source files, exactly as received
@@ -33,5 +43,8 @@ resources:
       catalog_name: ${var.catalog}
       # A reference to the schema resource, so that the schema is created first
       schema_name: ${resources.schemas.landing.name}
+      # Unity Catalog decides where the files are stored and removes them when the volume is
+      # dropped. An EXTERNAL volume points to your own cloud storage, which Free Edition does not
+      # support.
       volume_type: MANAGED
       comment: Source files under entity/domain/ingest_date=yyyy-mm-dd

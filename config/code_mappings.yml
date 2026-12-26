@@ -1,6 +1,11 @@
 # Source codes and the standard code they stand for. Silver translates with this, and the quality
 # gate quarantines a status that is not listed here.
 #
+# Place in the flow: quality gate (is the code known?) and silver (what does it mean?).
+# How to read it: status -> entity -> domain -> source code: standard code. After silver, all three
+# entities use the same words, so that gold can combine them.
+# The codes of General are in quotes because YAML would otherwise read them as numbers.
+#
 # Written by hand, and on purpose not derived from config/sources.yml: that file drives the
 # generator, and a mistake there would then cancel itself out. A unit test compares the two.
 status:
