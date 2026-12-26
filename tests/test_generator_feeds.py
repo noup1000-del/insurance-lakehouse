@@ -106,9 +106,9 @@ def test_erasure_requests_have_their_own_feed(days):
 def test_writing_twice_gives_identical_files(tmp_path, entity):
     day = next(simulate(CONFIG, entity))
     files = list(build_files(day, entity, SOURCES))
-    first = {write_file(tmp_path, f): render(f) for f in files}
+    first = {write_file(tmp_path, f.path, render(f)): render(f) for f in files}
     for file in build_files(next(simulate(CONFIG, entity)), entity, SOURCES):
-        write_file(tmp_path, file)
+        write_file(tmp_path, file.path, render(file))
     assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == first
 
 

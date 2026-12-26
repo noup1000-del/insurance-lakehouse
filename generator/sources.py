@@ -20,7 +20,10 @@ class SourceTable:
     @property
     def key(self) -> str:
         """Source name of the business key."""
-        return next(source for source, field in self.fields.items() if field == "id")
+        return self.source_name("id")
+
+    def source_name(self, model_field: str) -> str:
+        return next(source for source, field in self.fields.items() if field == model_field)
 
 
 @dataclass(frozen=True)

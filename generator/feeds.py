@@ -29,6 +29,8 @@ EVENT_TYPES = {
 
 @dataclass(frozen=True)
 class SourceFile:
+    feed: str  # snapshot, cdc, events or erasure
+    domain: str
     path: str  # relative to the landing root, with forward slashes
     rows: list[dict[str, Any]]
     columns: tuple[str, ...] = ()  # CSV header; empty for JSON Lines
@@ -47,7 +49,8 @@ def build_files(day: Day, entity: str, sources: SourcesConfig) -> Iterator[Sourc
             }
             for request in day.erasures
         ]
-        yield SourceFile(_path(entity, "erasure_requests", day.date, "jsonl"), rows)
+        path = source_path(entity, "erasure_requests", day.date, "jsonl")
+        yield SourceFile("erasure", "erasure_requests", path, rows)
 
 
 def render(file: SourceFile) -> bytes:
@@ -60,15 +63,15 @@ def render(file: SourceFile) -> bytes:
     return buffer.getvalue().encode()
 
 
-def write_file(root: Path, file: SourceFile) -> Path:
+def write_file(root: Path, path: str, content: bytes) -> Path:
     """Write one file. A rerun overwrites it with the same content."""
-    target = root / file.path
+    target = root / path
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(render(file))
+    target.write_bytes(content)
     return target
 
 
-def _path(entity: str, domain: str, day: date, extension: str, suffix: str = "") -> str:
+def source_path(entity: str, domain: str, day: date, extension: str, suffix: str = "") -> str:
     return f"{entity}/{domain}/ingest_date={day}/{domain}_{day:%Y%m%d}{suffix}.{extension}"
 
 
@@ -97,7 +100,8 @@ def _snapshot(day: Day, entity: str, source: Source) -> Iterator[SourceFile]:
             for record in day.tables[domain].values()
         ]
         columns = ("snapshot_date", *table.fields)
-        yield SourceFile(_path(entity, domain, day.date, "csv"), rows, columns)
+        path = source_path(entity, domain, day.date, "csv")
+        yield SourceFile("snapshot", domain, path, rows, columns)
 
 
 def _cdc(day: Day, entity: str, source: Source) -> Iterator[SourceFile]:
@@ -105,7 +109,8 @@ def _cdc(day: Day, entity: str, source: Source) -> Iterator[SourceFile]:
     for domain, table in source.tables.items():
         rows = [_cdc_row(change, table) for change in day.changes if change.domain == domain]
         if rows:
-            yield SourceFile(_path(entity, domain, day.date, "jsonl"), rows)
+            path = source_path(entity, domain, day.date, "jsonl")
+            yield SourceFile("cdc", domain, path, rows)
 
 
 def _cdc_row(change: Change, table: SourceTable) -> dict[str, Any]:
@@ -123,7 +128,8 @@ def _claim_events(day: Day, entity: str, batch_hours: int) -> Iterator[SourceFil
             batch = change.sequence_ts.hour // batch_hours * batch_hours
             batches[batch].append(_claim_event(claim, entity, change.sequence_ts))
     for hour, rows in batches.items():
-        yield SourceFile(_path(entity, "claim_events", day.date, "jsonl", f"T{hour:02d}"), rows)
+        path = source_path(entity, "claim_events", day.date, "jsonl", f"T{hour:02d}")
+        yield SourceFile("events", "claim_events", path, rows)
 
 
 def _claim_event(claim: Claim, entity: str, event_ts: datetime) -> dict[str, Any]:

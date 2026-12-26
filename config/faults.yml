@@ -1,0 +1,30 @@
+# Faults injected into the clean source files. Rates are per row, and a row
+# gets at most one fault. Erasure requests are never touched.
+
+rates:
+  snapshot:               # low, because every row is sent again every day
+    duplicate: 0.001
+    null_key: 0.0002      # the business key is blank
+    invalid_code: 0.0002  # a status that is not in the code list
+    invalid_utf8: 0.0005  # a Latin-1 byte in a customer name
+  cdc:
+    duplicate: 0.01
+    late: 0.02            # arrives in a later file, so out of order
+    null_key: 0.003       # never on deletes, so that every erasure gets through
+    invalid_code: 0.003
+  events:
+    duplicate: 0.02
+    unknown_event: 0.02   # an extra event of an unknown type
+
+late_days: [1, 3]
+invalid_code: "??"
+unknown_event_type: CLAIM_TELEPATHY
+
+drift:
+  new_columns:
+    - {entity: life, domain: customers, column: loyalty_tier, from_day: 10, values: [BRONZE, SILVER, GOLD]}
+  # Amounts change from numbers to text, such as "1.500.000". Uses model field names.
+  text_amounts:
+    - {entity: general, domain: policies, fields: [sum_insured, price], from_day: 15}
+    - {entity: general, domain: claims, fields: [claimed_amount, approved_amount], from_day: 15}
+    - {entity: general, domain: payments, fields: [amount], from_day: 15}
