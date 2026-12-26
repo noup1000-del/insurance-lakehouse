@@ -43,6 +43,7 @@ The rules are in `config/quality_rules.yml`. Each rule has a name, a condition a
 | Rule | Action |
 |---|---|
 | Business key is blank | Quarantine |
+| Landing folder has no valid delivery date | Quarantine |
 | Status code is not in the code list | Quarantine |
 | Text contains `U+FFFD`, the mark of an invalid byte | Quarantine |
 | Event type is unknown, or the landing folder is not in config | Quarantine |

@@ -60,9 +60,9 @@ def _raw_event(
     return df.select(
         _from_path(1).alias("entity"),
         _from_path(2).alias("event_type"),
-        # Gotcha: this cast fails on an empty text, so a file outside the expected folder layout
-        # would stop the flow. It does not reach the quality gate.
-        _from_path(3).cast("date").alias("ingest_date"),
+        # try_cast gives null for a folder without a valid date. A normal cast would stop the flow,
+        # so one misplaced file would block all others. The quality gate quarantines the row.
+        _from_path(3).try_cast("date").alias("ingest_date"),
         operation.alias("operation"),
         sequence_ts.alias("sequence_ts"),
         payload.alias("payload"),

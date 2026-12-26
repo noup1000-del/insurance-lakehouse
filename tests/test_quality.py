@@ -63,6 +63,13 @@ def test_delete_rows_are_checked_only_by_rules_that_ask_for_it():
     assert "DISTINCT FROM 'D'" in rule_sql(RULES["invalid_code"], TABLES, CODES)
 
 
+# Proves that a row without a delivery date is rejected for every table, also when it is a delete.
+def test_missing_date_is_checked_everywhere():
+    sql = rule_sql(RULES["invalid_date"], TABLES, CODES)
+    assert sql.count("ingest_date IS NULL") == len(TABLES)
+    assert "DISTINCT FROM 'D'" not in sql
+
+
 # Proves that a warning alone never keeps a row out of silver.
 def test_warnings_are_not_quarantine_reasons():
     assert "rescued_data" not in broken_rules_sql(QUALITY.rules, "quarantine", TABLES, CODES)

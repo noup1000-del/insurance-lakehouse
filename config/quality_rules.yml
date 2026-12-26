@@ -27,6 +27,12 @@ rules:
     applies_to: all
     deletes: true
     condition: "{key} IS NULL OR trim({key}) = ''"
+  # The folder has no valid date. Such a row belongs to no day, so a snapshot would silently miss it.
+  invalid_date:
+    action: quarantine
+    applies_to: all
+    deletes: true
+    condition: "ingest_date IS NULL"
   # Also catches a missing status. Silver could not translate such a code, and gold would count the
   # row in no category.
   invalid_code:
