@@ -21,6 +21,11 @@ resources:
       name: ${var.gold_schema}
       catalog_name: ${var.catalog}
       comment: Star schema and KPIs, consolidated across entities
+    governance:
+      name: ${var.governance_schema}
+      catalog_name: ${var.catalog}
+      # No grants on purpose: only the owner, who runs the pipeline, has access (ADR 0003)
+      comment: Restricted control tables, such as the erasure log. Do not grant access to users
 
   volumes:
     landing_files:

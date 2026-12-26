@@ -24,6 +24,9 @@ variables:
   gold_schema:
     description: Schema for the star schema and KPIs
     default: gold
+  governance_schema:
+    description: Schema for restricted control tables, such as the erasure log
+    default: governance
   landing_volume:
     description: Volume that receives the raw source files
     default: files
@@ -56,5 +59,6 @@ targets:
         silver: {lifecycle: {prevent_destroy: true}}
         quarantine: {lifecycle: {prevent_destroy: true}}
         gold: {lifecycle: {prevent_destroy: true}}
+        governance: {lifecycle: {prevent_destroy: true}}
       volumes:
         landing_files: {lifecycle: {prevent_destroy: true}}

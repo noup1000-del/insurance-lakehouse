@@ -25,6 +25,7 @@ Option A.
 |---|---|---|
 | Catalog | `insurance_<env>` | `insurance_dev`, `insurance_prod` |
 | Schema | `<layer>` | `landing`, `bronze`, `silver`, `quarantine`, `gold` |
+| Schema for restricted control tables | `governance` | `governance.erasure_log` (ADR 0003) |
 | Landing volume | `landing.files` | `/Volumes/insurance_dev/landing/files` |
 | Landing path | `<entity>/<domain>/ingest_date=<yyyy-mm-dd>/` | `life/customers/ingest_date=2026-01-15/` |
 | Bronze table | `raw_events` (one multiplex table) | `bronze.raw_events` |
