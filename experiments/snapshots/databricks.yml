@@ -1,0 +1,42 @@
+# Throwaway test for ADR 0004, separate from the main bundle. Remove with: databricks bundle destroy
+bundle:
+  name: snapshot-experiment
+
+variables:
+  catalog:
+    default: insurance_dev
+  schema:
+    default: snapshot_test
+  python_flows:
+    description: "Option A: false, collect (reads the next day) or lazy (a fixed day). Both make the update fail"
+    default: "false"
+
+experimental:
+  skip_name_prefix_for_schema: true
+
+targets:
+  dev:
+    default: true
+    mode: development
+
+resources:
+  schemas:
+    test:
+      name: ${var.schema}
+      catalog_name: ${var.catalog}
+      comment: Throwaway schema for the snapshot tests of ADR 0004
+  pipelines:
+    snapshot_test:
+      name: snapshot_test
+      catalog: ${var.catalog}
+      schema: ${resources.schemas.test.name}
+      serverless: true
+      continuous: false
+      libraries:
+        - file:
+            path: pipeline.py
+        - file:
+            path: snapshot_flows.sql
+      configuration:
+        test.schema: ${var.catalog}.${var.schema}
+        test.python_flows: ${var.python_flows}
