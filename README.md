@@ -1,0 +1,22 @@
+# Insurance lakehouse
+
+A portfolio project on Databricks Free Edition: three insurance entities with different source systems, brought together in one lakehouse. All data is synthetic.
+
+**Status:** landing, bronze and the quality gate work in dev. Silver, gold and CI/CD are planned.
+
+| Read | For |
+|---|---|
+| [Functional design](docs/functional-design.md) | What the system does and for whom |
+| [Technical design](docs/technical-design.md) | How it is built and deployed |
+| [Decision records](docs/adr/) | Why it is built this way |
+| [Backlog](docs/backlog.md) | What is still open |
+
+## Try it locally
+
+Needs Python 3.12 and [uv](https://docs.astral.sh/uv/). No Databricks account is needed.
+
+```bash
+uv sync
+uv run pytest
+uv run python -m generator --output generator/output
+```

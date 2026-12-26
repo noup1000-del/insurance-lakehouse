@@ -9,6 +9,7 @@ Personal context is in `CLAUDE.local.md`, which is not in Git.
 - I want to *learn*, not just receive code. Before writing a component, briefly explain the design and the Databricks concept behind it (see `CLAUDE.local.md` for the learning goal). Keep explanations short.
 - Propose a plan first and wait for my OK before creating or changing many files.
 - Work in small steps: one component at a time, each runnable and committed separately.
+- Keep the design docs current and short: update them in the same change as the design, and link to ADRs instead of repeating them.
 - When there is a real design choice, write it up as a decision record in `docs/adr/` (context, options, choice, trade-off).
 - If you're unsure about a current Databricks API or feature, say so and check the official Databricks docs instead of guessing. APIs change fast (e.g. DLT → Lakeflow Spark Declarative Pipelines, `apply_changes` → AUTO CDC).
 
