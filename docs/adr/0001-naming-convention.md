@@ -29,6 +29,7 @@ Option A.
 | Landing volume | `landing.files` | `/Volumes/insurance_dev/landing/files` |
 | Landing path | `<entity>/<domain>/ingest_date=<yyyy-mm-dd>/` | `life/customers/ingest_date=2026-01-15/` |
 | Bronze table | `raw_events` (one multiplex table) | `bronze.raw_events` |
+| Bronze after the quality gate | `checked_events`, `snapshot_days` | `bronze.checked_events` (ADR 0004) |
 | Silver, current state (SCD1) | `<entity>_<domain>` | `silver.life_customers` |
 | Silver, history (SCD2) | `<entity>_<domain>_history` | `silver.life_customers_history` |
 | Silver reference data | `ref_<subject>` | `silver.ref_code_mappings` |

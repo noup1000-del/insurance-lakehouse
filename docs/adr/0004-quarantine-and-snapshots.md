@@ -1,6 +1,6 @@
 # ADR 0004: Quality gate, quarantine and snapshots
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-26
 
 ## Context
@@ -45,14 +45,16 @@ The rules are in `config/quality_rules.yml`. Each rule has a name, a condition a
 | Business key is blank | Quarantine |
 | Status code is not in the code list | Quarantine |
 | Text contains `U+FFFD`, the mark of an invalid byte | Quarantine |
-| Event type is unknown | Quarantine |
+| Event type is unknown, or the landing folder is not in config | Quarantine |
+| CDC row without a valid operation or change time | Quarantine |
+| Erasure request without a customer ID | Quarantine |
 | Row could not be parsed (`_corrupt_record`) | Quarantine |
 | Values were rescued (`_rescued_data`) | Warn: load and count |
 | Exact duplicate | Not a quality fault: silver removes it |
 | Late row | Not a quality fault: AUTO CDC orders it |
 
 - Rows without a quarantine reason continue to silver. The others go to `quarantine.<entity>_<domain>`, with the payload, all reasons, the file and the load time.
-- Delete rows contain only a key, so only the key rule applies to them.
+- Delete rows contain only a key, so only the rules about the key, the change itself and unreadable rows apply to them.
 - The same rules are also declared as expectations that only warn, so that the pipeline records how often each one fails. Expectations alone cannot do this job: they can drop a row, but not store it with a reason.
 - They are declared on the gate itself, because AUTO CDC from snapshot [does not support expectations](https://docs.databricks.com/aws/en/ldp/expectations).
 
@@ -98,9 +100,9 @@ If a file is cut off, many keys disappear at once. Filling the gaps would hide t
 
 The version query returns nothing for a day that is not accepted. Silver then keeps its last good state and **waits**, while bronze, the gate and the other entities continue. When the missing rows arrive, the next run picks the day up by itself.
 
-- **Waiting is silent:** the run ends as completed. The number of keys per day is therefore a table with an expectation that warns, and an alert on it is needed before production.
+- **Waiting is silent:** the run ends as completed. So `bronze.snapshot_days` shows per table and day whether it was accepted, and the job `load_and_check` runs the pipeline and then an alert on that table. The alert sends an email with table names, dates and counts only.
 - **A failing expectation is not used for this.** It stops the update, but the error message in the event log contained a full customer row, with name and national ID.
-- If a drop is real, for example after a sold portfolio, someone must be able to accept that day by hand. This becomes a setting per table and day.
+- If a drop is real, for example after a sold portfolio, someone must be able to accept that day by hand. That is done with `accepted_days` in `config/quality_rules.yml`, with a reason, so that it is reviewed and stays in the Git history.
 
 ### 5. Rejected CDC rows
 
@@ -112,6 +114,9 @@ Rows can therefore be released from quarantine after the cause is fixed, for exa
 
 - Real deletes in Life that do not come from an erasure are seen three days late, and the end date in the history is three days late as well.
 - A record that is rejected on its first day is missing until the next day. Its policies or claims point to the unknown member in gold until then.
+- The alert runs only as part of the job. A pipeline run started on its own does not send one.
+- A day that is not delivered at all is not noticed yet, because the check compares the days that did arrive.
+- `bronze.checked_events` is a second copy of bronze, so it holds personal data and is part of every erasure.
 - The comparison with the previous snapshot is still done by Databricks. We only decide what it compares.
 - While a day waits, a new entry in the erasure log has no effect on silver yet. The erasure job deletes directly from silver (ADR 0003), so it does not depend on this.
 - Quarantine tables contain personal data and are part of every erasure. Rows with a blank customer key are found by national ID.
@@ -134,7 +139,17 @@ Also checked:
 - After a full refresh of the customers table, C had the same 2,707 versions as before. B had only current rows.
 - The event log had no warnings about unsupported operations.
 
-Not tested: the unknown event types and the CDC feeds behind the same gate, and the manual acceptance of a day. They are part of building the gate.
+After the gate was built, we checked it in dev on all 30 days and all three entities:
+
+| Check | Result |
+|---|---|
+| Every bronze row is checked once | 496 files and 438,386 rows, equal per file |
+| Quarantine against the manifest, all feeds | Equal per file: 184 blank keys, 177 invalid codes, 28 invalid UTF-8, 28 unknown events, and no other reasons |
+| Alert | State `TRIGGERED` with a threshold that was too high on purpose, and `OK` after it was restored |
+| Accepting a day by hand | The accepted day was not reported, the other refused days were |
+| Personal data in the event log | None |
+
+Not tested: whether silver really waits in the final pipeline, because silver is not built yet. The experiment above shows the mechanism.
 
 ## References
 
