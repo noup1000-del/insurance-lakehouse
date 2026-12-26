@@ -11,7 +11,10 @@ resources:
       libraries:
         - glob:
             include: ../src/bronze/**
+        - glob:
+            include: ../src/quality/**
       configuration:
         insurance.landing_path: /Volumes/${var.catalog}/${var.landing_schema}/${resources.volumes.landing_files.name}
         insurance.bronze_schema: ${resources.schemas.bronze.name}
+        insurance.quarantine_schema: ${resources.schemas.quarantine.name}
         insurance.config_path: ${workspace.file_path}/config
