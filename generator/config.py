@@ -1,4 +1,16 @@
-"""Load and validate config/generator.yml."""
+"""Load and validate config/generator.yml.
+
+Place in the flow: before landing. Decides how much source data exists and how fast it changes.
+
+Steps:
+1. Read the YAML file.
+2. Turn each section into a frozen dataclass, so that a missing or misspelled setting fails at
+   once instead of silently using a default.
+3. Check the values: rates between 0 and 1, valid ranges, known products.
+
+Why this matters for a metadata-driven project: when behaviour lives in config, a typing error in
+config is a bug. Validation at the start turns it into a clear message.
+"""
 
 from dataclasses import dataclass, fields
 from datetime import date
@@ -7,12 +19,18 @@ from typing import Any
 
 import yaml
 
+# Found relative to this file, so the generator runs from any working directory.
 DEFAULT_PATH = Path(__file__).parent.parent / "config" / "generator.yml"
+# Optional policy fields that only some products have. A product lists the ones it fills.
 KNOWN_ATTRIBUTES = {"fund_code", "tabarru_flag", "vehicle_plate", "property_address"}
 
 
 class _Checked:
-    """Checks that shares and rates are probabilities and that counts are not negative."""
+    """Checks that shares and rates are probabilities and that counts are not negative.
+
+    It works on field names: every field that ends in _rate or _share is a probability. A new
+    setting is checked automatically if it follows that naming.
+    """
 
     def __post_init__(self) -> None:
         for field in fields(self):  # type: ignore[arg-type]
@@ -26,6 +44,8 @@ class _Checked:
 
 @dataclass(frozen=True)
 class Population(_Checked):
+    """The initial load: what exists on day 1, including earlier policies and payments."""
+
     customers: int
     second_policy_share: float
     policy_history_days: int
@@ -35,6 +55,8 @@ class Population(_Checked):
 
 @dataclass(frozen=True)
 class Daily(_Checked):
+    """What happens on every later day. These rates decide how large the CDC files are."""
+
     new_customers: int
     new_policies: int
     customer_update_rate: float
@@ -47,6 +69,12 @@ class Daily(_Checked):
 
 @dataclass(frozen=True)
 class PaymentRules(_Checked):
+    """When a payment becomes overdue, and when an unpaid policy lapses.
+
+    The check below keeps the order logical: a policy may only lapse after its payment could have
+    been paid late and was marked as overdue.
+    """
+
     max_delay_days: int
     overdue_after_days: int
     lapse_after_days: int
@@ -60,6 +88,11 @@ class PaymentRules(_Checked):
 
 @dataclass(frozen=True)
 class Product:
+    """One insurance product: its term, price and claim causes.
+
+    `term_days` and `sum_insured` are ranges.
+    """
+
     code: str
     term_days: tuple[int, int]
     payment_frequency: str
@@ -83,6 +116,12 @@ class Product:
 
 @dataclass(frozen=True)
 class GeneratorConfig:
+    """All settings together.
+
+    `seed` makes the data repeatable. With the same seed and settings, every run gives the same
+    files, which is what makes reruns and the comparison with the manifest possible.
+    """
+
     seed: int
     start_date: date
     days: int
@@ -102,6 +141,7 @@ class GeneratorConfig:
                 raise ValueError(f"{entity}: needs at least one product")
 
 
+# YAML gives lists; tuples cannot be changed by accident and fit a frozen dataclass.
 def _product(raw: dict[str, Any]) -> Product:
     return Product(**{k: tuple(v) if isinstance(v, list) else v for k, v in raw.items()})
 
@@ -122,5 +162,6 @@ def parse_config(raw: dict[str, Any]) -> GeneratorConfig:
     )
 
 
+# Reading and parsing are separate, so that tests can parse a changed copy without a file.
 def load_config(path: Path = DEFAULT_PATH) -> GeneratorConfig:
     return parse_config(yaml.safe_load(path.read_text(encoding="utf-8")))

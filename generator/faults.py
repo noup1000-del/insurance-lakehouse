@@ -1,4 +1,24 @@
-"""Inject faults into the clean source files, and record each one in a manifest."""
+"""Inject faults into the clean source files, and record each one in a manifest.
+
+Place in the flow: the last step before landing. It gives the quality gate something to find
+(ADR 0004), and the manifest says exactly what it should find.
+
+Steps per file:
+1. Drift: from a certain day, a whole file gets a new column, or its amounts become text.
+2. Row faults: each row gets at most one fault, chosen by the rates in config/faults.yml.
+3. Late rows: CDC rows held back earlier are added to the file of the day on which they arrive.
+4. Every fault is recorded with its file, record key and sequence.
+
+At most one fault per row, so that the counts in the manifest are exact.
+
+| Fault | Who must handle it |
+|---|---|
+| duplicate, late | silver: deduplication and AUTO CDC ordering |
+| null_key, invalid_code, invalid_utf8, unknown_event | quality gate: quarantine |
+| new column, text amounts | bronze: schema evolution and VARIANT |
+
+Exam: Data Transformation, Cleansing, and Quality (quarantine, deduplication, late data).
+"""
 
 from collections import defaultdict
 from collections.abc import Iterator
@@ -17,6 +37,7 @@ from generator.model import Day
 from generator.sources import MODELS, SourcesConfig
 
 DEFAULT_PATH = Path(__file__).parent.parent / "config" / "faults.yml"
+# Which faults can happen in which feed. A snapshot has no late rows: every day is complete again.
 FAULTS_PER_FEED = {
     "snapshot": {"duplicate", "null_key", "invalid_code", "invalid_utf8"},
     "cdc": {"duplicate", "late", "null_key", "invalid_code"},
@@ -31,6 +52,11 @@ Row = dict[str, Any]
 
 @dataclass(frozen=True)
 class NewColumn:
+    """Schema drift: an extra column from a certain day.
+
+    Auto Loader stops once and restarts with it.
+    """
+
     entity: str
     domain: str
     column: str
@@ -40,6 +66,8 @@ class NewColumn:
 
 @dataclass(frozen=True)
 class TextAmounts:
+    """Schema drift: a type change from number to text, such as 1500000 to "1.500.000"."""
+
     entity: str
     domain: str
     fields: list[str]
@@ -48,6 +76,8 @@ class TextAmounts:
 
 @dataclass(frozen=True)
 class FaultsConfig:
+    """The checked settings. Rates of one feed may not add up to more than 1."""
+
     rates: dict[str, dict[str, float]]  # feed -> fault -> rate
     late_days: tuple[int, int]
     invalid_code: str
@@ -81,10 +111,12 @@ def parse_faults(raw: dict[str, Any]) -> FaultsConfig:
     )
 
 
+# Reads and checks config/faults.yml.
 def load_faults(path: Path = DEFAULT_PATH) -> FaultsConfig:
     return parse_faults(yaml.safe_load(path.read_text(encoding="utf-8")))
 
 
+# The bad byte goes in after rendering, because Python text cannot hold an invalid byte.
 def render_with_faults(file: SourceFile) -> bytes:
     return render(file).replace(BAD_BYTE_MARK.encode(), BAD_BYTE)
 
@@ -104,12 +136,19 @@ class FaultInjector:
         self._late: dict[tuple[date, str], list[tuple[Row, date]]] = defaultdict(list)
 
     def inject(self, day: Day, files: Iterator[SourceFile]) -> Iterator[SourceFile]:
+        """Damage the files of one day and yield them, in the same order.
+
+        A CDC file that ends up empty is not written, like a real source with nothing to send. A
+        snapshot file always has a header, so it is always written.
+        """
         for file in files:
             if file.feed not in self.faults.rates:
                 yield file
                 continue
             # Drift first: a late row keeps the format of the day it was made.
             file = self._drift(file, day.date)
+            # Seeded per file, so adding a fault to one file does not shift the faults in all
+            # others.
             rng = Random(f"{self.config.seed}:faults:{file.path}")
             file = self._row_faults(file, day.date, rng)
             file = self._add_late_rows(file, day.date)
@@ -135,6 +174,8 @@ class FaultInjector:
 
     # Schema drift: whole files
 
+    # Whole-file changes, as when a source system gets a new release.
+    # Exam: Data Ingestion & Acquisition (schema evolution).
     def _drift(self, file: SourceFile, day: date) -> SourceFile:
         day_number = (day - self.config.start_date).days + 1
 
@@ -184,6 +225,7 @@ class FaultInjector:
 
     # Faults in single rows
 
+    # Chooses one fault or none per row. None gets the rest of the probability.
     def _row_faults(self, file: SourceFile, day: date, rng: Random) -> SourceFile:
         rates = self.faults.rates[file.feed]
         kinds = [*rates, None]
@@ -194,6 +236,8 @@ class FaultInjector:
             changed = row
             if kind == "late":
                 arrives = day + timedelta(days=rng.randint(*self.faults.late_days))
+                # A row that would arrive after the last day is delivered on time, so that no row is
+                # ever lost.
                 if arrives <= self.last_day:
                     self._late[arrives, file.domain].append((row, day))
                     continue
@@ -210,6 +254,7 @@ class FaultInjector:
             rows.append(changed)
         return replace(file, rows=rows + extra)
 
+    # Damages one value. Returns the row unchanged when the fault does not fit this table.
     def _corrupt(self, kind: str, file: SourceFile, row: Row, rng: Random) -> Row:
         table = self.source.tables[file.domain]
         if kind == "null_key":
@@ -225,11 +270,15 @@ class FaultInjector:
         at = rng.randrange(1, len(text) - 1)
         return self._with_values(row, {name: text[:at] + BAD_BYTE_MARK + text[at + 1 :]})
 
+    # An extra event, so that the real one still arrives. Its ID is derived, to keep reruns
+    # identical.
     def _unknown_event(self, row: Row) -> Row:
         event_type = self.faults.unknown_event_type
         event_id = str(uuid5(NAMESPACE_URL, f"{row['event_id']}/{event_type}"))
         return {**row, "event_id": event_id, "event_type": event_type}
 
+    # Late rows go at the end of the file: older sequence_ts after newer ones. AUTO CDC must sort it
+    # out.
     def _add_late_rows(self, file: SourceFile, day: date) -> SourceFile:
         late = self._late.pop((day, file.domain), []) if file.feed == "cdc" else []
         for row, made_on in late:
@@ -238,5 +287,8 @@ class FaultInjector:
 
 
 def _as_text(amount: int) -> str:
-    """Indonesian notation, with dots between thousands."""
+    """Indonesian notation, with dots between thousands.
+
+    A plain cast of "1.500.000" to a number fails, so silver must remove the dots first.
+    """
     return f"{amount:,}".replace(",", ".")

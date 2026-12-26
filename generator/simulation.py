@@ -1,4 +1,19 @@
-"""Clean, consistent simulation of one insurer. Faults are injected later, not here."""
+"""Clean, consistent simulation of one insurer. Faults are injected later, not here.
+
+Place in the flow: before landing. It produces the truth; feeds.py decides how each source system
+reports it, and faults.py damages it.
+
+Steps:
+1. Day 1: an initial load of customers, policies, claims and payment history.
+2. Every later day: expire policies, process payments, move claims forward, update, cancel and
+   deactivate, sometimes erase a customer, and add new business.
+3. At the end of each day: put all changes in order with a timestamp, and copy the full state.
+
+What this data is made for:
+- Replaying the changes must rebuild every daily state. AUTO CDC must do the same in silver.
+- Most "deletes" are status changes. A real delete happens only for an erasure request (ADR 0003).
+- All entities use the same ID ranges, so a join without `entity` gives visibly wrong results.
+"""
 
 from collections.abc import Iterator
 from dataclasses import replace
@@ -18,8 +33,11 @@ from generator.model import (
     Tables,
 )
 
+# Record type -> domain name. The domain is also the folder name in landing.
 DOMAINS = {Customer: "customers", Policy: "policies", Claim: "claims", Payment: "payments"}
 
+# Fictional names and places. Plain ASCII on purpose: a � in bronze can then only come from an
+# injected fault.
 FIRST_NAMES = {
     "F": ("Siti", "Dewi", "Putri", "Ayu", "Rina", "Wulan", "Fitri", "Indah", "Lestari", "Maya"),
     "M": ("Budi", "Agus", "Andi", "Rizky", "Dimas", "Eko", "Hendra", "Joko", "Fajar", "Yusuf"),
@@ -62,6 +80,8 @@ def payment_price(product: Product, sum_insured: int, term_days: int) -> int:
     return max(1000, round(yearly * share / 1000) * 1000)
 
 
+# Holds the current state of one entity and changes it day by day. All randomness comes from one
+# generator per day (see _start_day), never from the global one, so that runs are repeatable.
 class Simulator:
     def __init__(self, config: GeneratorConfig, entity: str) -> None:
         self.config = config
@@ -69,11 +89,15 @@ class Simulator:
         self.products = {p.code: p for p in config.entities[entity]}
         self.tables: Tables = {domain: {} for domain in DOMAINS.values()}
         self._counters = dict.fromkeys(self.tables, 0)
+        # The simulator knows the outcome in advance; the source data shows a payment only once it
+        # happens.
         self._pay_on: dict[str, date | None] = {}  # None: this payment is never made
+        # Changes of today, in the order in which they happen. They get their timestamp in _end_day.
         self._pending: list[tuple[str, Record]] = []
         self._erasures: list[ErasureRequest] = []
         self._start_day(config.start_date)
 
+    # A generator that yields one Day at a time, so only one day has to be in memory for the files.
     def run(self) -> Iterator[Day]:
         self._initial_load()
         yield self._end_day()
@@ -91,7 +115,13 @@ class Simulator:
         self.rng = Random(f"{self.config.seed}:{self.entity}:{day}")
 
     def _end_day(self) -> Day:
-        """Spread the day's changes over 24 hours, in order, and stamp each record."""
+        """Spread the day's changes over 24 hours, in order, and stamp each record.
+
+        Returns both views of the same day: the changes (for a CDC feed) and the full tables (for a
+        snapshot feed).
+        """
+        # Strictly increasing timestamps within the day. Two changes with the same timestamp for the
+        # same key would have no defined order in AUTO CDC.
         step = timedelta(days=1) / (len(self._pending) + 1)
         changes = []
         for i, (op, record) in enumerate(self._pending, start=1):
@@ -100,10 +130,12 @@ class Simulator:
             changes.append(Change(domain, op, sequence_ts, stamped))
             if op != "D":
                 self.tables[domain][stamped.id] = stamped
+        # Deletes last. In the loop above, an updated row of an erased customer would come back.
         for change in changes:
             if change.op == "D":
                 self.tables[change.domain].pop(change.record.id, None)
         self._pending = []
+        # A copy. Without it, every earlier Day would change together with the current state.
         tables = {domain: dict(t) for domain, t in self.tables.items()}
         erasures = [e for e in self._erasures if e.requested_at == self.midnight]
         return Day(self.day, changes, tables, erasures)
@@ -111,6 +143,7 @@ class Simulator:
     # Writing records
 
     def _write(self, op: str, record: Record) -> None:
+        # Change the state now, so that later steps of the same day see it, and remember the change.
         table = self.tables[DOMAINS[type(record)]]
         if op == "D":
             del table[record.id]
@@ -171,11 +204,13 @@ class Simulator:
         for customer in self._sample_customers(self.config.daily.new_policies):
             self._sell_policy(customer)
 
+    # The end date has passed. No delete: the row stays, with another status.
     def _expire_policies(self) -> None:
         for policy in self._active_policies():
             if policy.end_date < self.day:
                 self._write("U", replace(policy, status="EXPIRED"))
 
+    # Pays, marks as overdue and lets policies lapse, and then creates the payments due today.
     def _process_payments(self) -> None:
         rules = self.config.payments
         for payment in self._rows("payments"):
@@ -198,6 +233,8 @@ class Simulator:
             if is_payment_due(policy, self.products[policy.product], self.day):
                 self._add_payment(policy, self.day)
 
+    # Moves open claims at most one step per day: REPORTED -> UNDER_REVIEW -> APPROVED or REJECTED,
+    # and APPROVED -> PAID. Gives SCD2 a history to show, and later the claim handling time.
     def _progress_claims(self) -> None:
         daily = self.config.daily
         for claim in self._rows("claims"):
@@ -216,11 +253,14 @@ class Simulator:
                 claim = replace(claim, status="APPROVED", approved_amount=approved)
             self._write("U", claim)
 
+    # Only active policies can have a new claim.
     def _report_claims(self) -> None:
         for policy in self._active_policies():
             if self.rng.random() < self.config.daily.claim_rate:
                 self._add_claim(policy)
 
+    # Changes a phone number or city. These are the changes that SCD2 keeps and SCD1 overwrites.
+    # Exam: Data Modelling (SCD type 1 and type 2).
     def _update_customers(self) -> None:
         for customer in self._active_customers():
             if self.rng.random() >= self.config.daily.customer_update_rate:
@@ -233,11 +273,13 @@ class Simulator:
                 customer = replace(customer, city=self.rng.choice(others))
             self._write("U", customer)
 
+    # A business end: the policy keeps existing with the status CANCELLED.
     def _cancel_policies(self) -> None:
         for policy in self._active_policies():
             if self.rng.random() < self.config.daily.policy_cancel_rate:
                 self._write("U", replace(policy, status="CANCELLED"))
 
+    # An inactive customer has no active policies, so those are cancelled first.
     def _deactivate_customers(self) -> None:
         for customer in self._active_customers():
             if self.rng.random() >= self.config.daily.customer_inactive_rate:
@@ -248,7 +290,13 @@ class Simulator:
             self._write("U", replace(customer, status="INACTIVE"))
 
     def _erase_customer(self) -> None:
-        """Hard delete one customer with everything they own, children first."""
+        """Hard delete one customer with everything they own, children first.
+
+        Children first, because then there is never a policy without a customer or a payment without
+        a policy, not even halfway through the day. This is the only place that creates D changes.
+
+        Exam: Ensuring Data Security and Compliance (right to erasure). See ADR 0003.
+        """
         customer = self.rng.choice(self._rows("customers"))
         self._erasures.append(
             ErasureRequest(f"ER{len(self._erasures) + 1:07d}", customer.id, self.midnight)
@@ -264,6 +312,7 @@ class Simulator:
 
     # Creating records
 
+    # A number range that is clearly not real.
     def _phone(self) -> str:
         return f"+62 899-0000-{self.rng.randrange(10_000):04d}"
 
@@ -292,6 +341,7 @@ class Simulator:
         self._write("I", customer)
         return customer
 
+    # `initial` policies started in the past, so that day 1 looks like a running insurer.
     def _add_policy(self, customer: Customer, initial: bool = False) -> Policy:
         rng = self.rng
         product = rng.choice(list(self.products.values()))
@@ -321,6 +371,7 @@ class Simulator:
         self._write("I", policy)
         return policy
 
+    # Fields that only some products have. Empty for all others, as in real policy systems.
     def _attribute(self, product: Product, name: str) -> str | None:
         if name not in product.attributes:
             return None
@@ -334,9 +385,11 @@ class Simulator:
             return f"{rng.choice('BDLN')} {rng.randint(1000, 9999)} {letters}"
         return f"{rng.choice(STREETS)} No. {rng.randint(1, 200)}, {rng.choice(CITIES)}"
 
+    # A new policy always comes with its first payment.
     def _sell_policy(self, customer: Customer) -> None:
         self._add_payment(self._add_policy(customer), self.day)
 
+    # Decides at once whether and when the customer will pay, and hides that until the day comes.
     def _add_payment(self, policy: Policy, due: date) -> None:
         rules, rng = self.config.payments, self.rng
         pay_on: date | None = due + timedelta(days=rng.randint(0, rules.max_delay_days))
@@ -362,6 +415,7 @@ class Simulator:
         method = self.rng.choice(METHODS)
         return replace(payment, status="PAID", paid_date=paid_date, method=method)
 
+    # The loss is at most 14 days old and never before the start of the policy.
     def _add_claim(self, policy: Policy) -> None:
         rng = self.rng
         earliest = max(policy.start_date, self._days_ago(14))

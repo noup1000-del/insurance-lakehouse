@@ -1,7 +1,23 @@
 """Turn simulated days into source files.
 
-build_files -> render -> write_file are separate steps, so that faults can later be
-injected into the rows or into the bytes without touching the feeds themselves.
+Place in the flow: this creates what lands in the volume. The path decides what bronze knows about
+a row: `<entity>/<domain>/ingest_date=<day>/<file>` (ADR 0001).
+
+Steps, kept separate so that faults can be injected into the rows or into the bytes:
+1. build_files  makes the rows of each file, with the field names and codes of the source.
+2. render       turns the rows into bytes (CSV or JSON Lines).
+3. write_file   writes the bytes.
+
+The feed types, and what each one asks of the pipeline:
+- snapshot (Life, CSV): every row, every day. A deleted record is simply missing, so finding
+  changes is our job: AUTO CDC FROM SNAPSHOT.
+- cdc (Syariah and General, JSON Lines): only changes, with an operation and a sequence timestamp:
+  AUTO CDC.
+- events (claim events, nested JSON): each status change of a claim, in small files over the day.
+- erasure: one row per customer who asked to be forgotten (ADR 0003).
+
+Exam: Data Ingestion & Acquisition (file formats, Auto Loader), Data Transformation (CDC versus
+snapshots).
 """
 
 import csv
@@ -18,6 +34,8 @@ from uuid import NAMESPACE_URL, uuid5
 from generator.model import Change, Claim, Day, Record
 from generator.sources import Source, SourcesConfig, SourceTable
 
+# Claim status -> event name. The quality gate has its own handwritten list in
+# config/code_mappings.yml, and a unit test compares the two.
 EVENT_TYPES = {
     "REPORTED": "CLAIM_REPORTED",
     "UNDER_REVIEW": "CLAIM_REVIEW_STARTED",
@@ -29,6 +47,8 @@ EVENT_TYPES = {
 
 @dataclass(frozen=True)
 class SourceFile:
+    """One file in memory, before it is written. Faults change these rows, not files on disk."""
+
     feed: str  # snapshot, cdc, events or erasure
     domain: str
     path: str  # relative to the landing root, with forward slashes
@@ -36,6 +56,7 @@ class SourceFile:
     columns: tuple[str, ...] = ()  # CSV header; empty for JSON Lines
 
 
+# All files of one entity for one day.
 def build_files(day: Day, entity: str, sources: SourcesConfig) -> Iterator[SourceFile]:
     source = sources.entities[entity]
     yield from (_snapshot if source.feed == "snapshot" else _cdc)(day, entity, source)
@@ -53,10 +74,13 @@ def build_files(day: Day, entity: str, sources: SourcesConfig) -> Iterator[Sourc
         yield SourceFile("erasure", "erasure_requests", path, rows)
 
 
+# JSON Lines has one complete object per line, so Spark can split a file and read it in parallel.
+# ensure_ascii=False writes real UTF-8 characters instead of \u escapes, as most systems do.
 def render(file: SourceFile) -> bytes:
     if not file.columns:
         return "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in file.rows).encode()
     buffer = io.StringIO()
+    # A fixed line ending. The default of this module is \r\n, whatever the operating system.
     writer = csv.DictWriter(buffer, file.columns, lineterminator="\n")
     writer.writeheader()
     writer.writerows(file.rows)
@@ -71,6 +95,8 @@ def write_file(root: Path, path: str, content: bytes) -> Path:
     return target
 
 
+# `ingest_date=...` is Hive-style partitioning. Auto Loader would add it as a column by itself;
+# bronze switches that off and reads the date from the path instead (src/bronze/raw_events.py).
 def source_path(entity: str, domain: str, day: date, extension: str, suffix: str = "") -> str:
     return f"{entity}/{domain}/ingest_date={day}/{domain}_{day:%Y%m%d}{suffix}.{extension}"
 
@@ -82,6 +108,7 @@ def _text(value: Any) -> Any:  # noqa: ANN401
     return value.isoformat() if isinstance(value, date) else value
 
 
+# Neutral record -> row of one source system: rename the fields and translate the codes.
 def _source_row(record: Record, table: SourceTable) -> dict[str, Any]:
     row = {}
     for name, field in table.fields.items():
@@ -93,7 +120,10 @@ def _source_row(record: Record, table: SourceTable) -> dict[str, Any]:
 
 
 def _snapshot(day: Day, entity: str, source: Source) -> Iterator[SourceFile]:
-    """Every row of every table. A deleted record is simply no longer there."""
+    """Every row of every table. A deleted record is simply no longer there.
+
+    This is why a rejected row is dangerous in a snapshot feed: missing means deleted (ADR 0004).
+    """
     for domain, table in source.tables.items():
         rows = [
             {"snapshot_date": _text(day.date), **_source_row(record, table)}
@@ -132,6 +162,7 @@ def _claim_events(day: Day, entity: str, batch_hours: int) -> Iterator[SourceFil
         yield SourceFile("events", "claim_events", path, rows)
 
 
+# One nested event. Bronze keeps it as VARIANT, so the nesting needs no schema there.
 def _claim_event(claim: Claim, entity: str, event_ts: datetime) -> dict[str, Any]:
     event_type = EVENT_TYPES[claim.status]
     return {
