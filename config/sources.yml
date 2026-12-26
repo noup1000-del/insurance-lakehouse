@@ -1,0 +1,75 @@
+# How each entity's source system presents its data.
+#   feed:   snapshot = every row, every day, as CSV
+#           cdc      = changes only, as JSON Lines
+#   fields: source field name -> field in generator/model.py
+#   codes:  model field -> model value -> source code
+# Claim events and erasure requests have the same format for every entity.
+
+event_batch_hours: 4   # claim events are written in one file per batch
+
+entities:
+  life:
+    feed: snapshot
+    tables:
+      customers:
+        fields: {customer_id: id, full_name: name, national_id: national_id, birth_date: birth_date, gender: gender, email: email, phone: phone, city: city, status: status, updated_at: updated_at}
+        codes:
+          gender: {F: F, M: M}
+          status: {ACTIVE: A, INACTIVE: I}
+      policies:
+        fields: {policy_id: id, customer_id: customer_id, product_code: product, status: status, start_date: start_date, end_date: end_date, sum_insured: sum_insured, premium_amount: price, fund_code: fund_code, updated_at: updated_at}
+        codes:
+          product: {term_life: TL, health: HL, unit_linked: UL}
+          status: {ACTIVE: A, LAPSED: L, CANCELLED: C, EXPIRED: E}
+      claims:
+        fields: {claim_id: id, policy_id: policy_id, loss_date: loss_date, reported_date: reported_date, status: status, diagnosis_code: loss_code, claimed_amount: claimed_amount, approved_amount: approved_amount, updated_at: updated_at}
+        codes:
+          status: {REPORTED: R, UNDER_REVIEW: U, APPROVED: A, REJECTED: X, PAID: P}
+      payments:
+        fields: {payment_id: id, policy_id: policy_id, due_date: due_date, paid_date: paid_date, amount: amount, method: method, status: status, updated_at: updated_at}
+        codes:
+          status: {DUE: D, OVERDUE: O, PAID: P}
+
+  syariah:
+    feed: cdc
+    tables:
+      customers:
+        fields: {participant_id: id, participant_name: name, national_id: national_id, birth_date: birth_date, gender: gender, email: email, phone: phone, city: city, status: status, updated_at: updated_at}
+        codes:
+          gender: {F: P, M: L}   # perempuan, laki-laki
+          status: {ACTIVE: AKTIF, INACTIVE: NONAKTIF}
+      policies:
+        fields: {policy_id: id, participant_id: customer_id, product_code: product, status: status, start_date: start_date, end_date: end_date, sum_insured: sum_insured, contribution_amount: price, tabarru_flag: tabarru_flag, updated_at: updated_at}
+        codes:
+          product: {family_takaful: KELUARGA, health_takaful: KESEHATAN}
+          status: {ACTIVE: AKTIF, LAPSED: LEWAT, CANCELLED: BATAL, EXPIRED: BERAKHIR}
+      claims:
+        fields: {claim_id: id, policy_id: policy_id, loss_date: loss_date, reported_date: reported_date, status: status, diagnosis_code: loss_code, claimed_amount: claimed_amount, approved_amount: approved_amount, updated_at: updated_at}
+        codes:
+          status: {REPORTED: DILAPORKAN, UNDER_REVIEW: DITINJAU, APPROVED: DISETUJUI, REJECTED: DITOLAK, PAID: DIBAYAR}
+      payments:
+        fields: {payment_id: id, policy_id: policy_id, due_date: due_date, paid_date: paid_date, amount: amount, method: method, status: status, updated_at: updated_at}
+        codes:
+          status: {DUE: JATUH_TEMPO, OVERDUE: TERLAMBAT, PAID: LUNAS}
+
+  general:
+    feed: cdc
+    tables:
+      customers:
+        fields: {customer_id: id, customer_name: name, national_id: national_id, birth_date: birth_date, gender: gender, email: email, phone: phone, city: city, status: status, updated_at: updated_at}
+        codes:
+          gender: {F: 2, M: 1}
+          status: {ACTIVE: 1, INACTIVE: 0}
+      policies:
+        fields: {policy_id: id, customer_id: customer_id, product_code: product, status: status, start_date: start_date, end_date: end_date, sum_insured: sum_insured, premium_amount: price, vehicle_plate: vehicle_plate, property_address: property_address, updated_at: updated_at}
+        codes:
+          product: {motor: 10, property: 20, travel: 30}
+          status: {ACTIVE: 1, LAPSED: 2, CANCELLED: 3, EXPIRED: 4}
+      claims:
+        fields: {claim_id: id, policy_id: policy_id, loss_date: loss_date, reported_date: reported_date, status: status, cause_of_loss: loss_code, claimed_amount: claimed_amount, approved_amount: approved_amount, updated_at: updated_at}
+        codes:
+          status: {REPORTED: 1, UNDER_REVIEW: 2, APPROVED: 3, REJECTED: 4, PAID: 5}
+      payments:
+        fields: {payment_id: id, policy_id: policy_id, due_date: due_date, paid_date: paid_date, amount: amount, method: method, status: status, updated_at: updated_at}
+        codes:
+          status: {DUE: 1, OVERDUE: 2, PAID: 3}
