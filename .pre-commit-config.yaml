@@ -1,0 +1,15 @@
+# Local hooks use the ruff version from the project environment,
+# so the editor, the hooks and CI all run the same one.
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: ruff check --fix
+        language: system
+        types_or: [python, pyi]
+      - id: ruff-format
+        name: ruff format
+        entry: ruff format
+        language: system
+        types_or: [python, pyi]
