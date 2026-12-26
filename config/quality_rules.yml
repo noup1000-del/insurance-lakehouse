@@ -1,0 +1,59 @@
+# Rules of the quality gate between bronze and silver (ADR 0004).
+#
+# condition:   SQL that is true for a BAD row. It can use the bronze columns and these names:
+#                {key}         the business key in the payload
+#                {status}      the status in the payload
+#                {codes}       the valid status codes of that table, from code_mappings.yml
+#                {event_types} the known claim event types, from code_mappings.yml
+# applies_to:  all, tables (snapshot and cdc), snapshot, cdc, or the name of one domain or event feed
+# action:      quarantine = keep the row out of silver, and store it with the reason
+#              warn       = let the row through, and count it
+# deletes:     true = also check CDC delete rows. They hold only a key, so most rules skip them.
+#
+# There is no action that stops the pipeline: a failing expectation writes the whole row, with its
+# personal data, to the event log (ADR 0003).
+rules:
+  null_key:
+    action: quarantine
+    applies_to: all
+    deletes: true
+    condition: "{key} IS NULL OR trim({key}) = ''"
+  invalid_code:
+    action: quarantine
+    applies_to: tables
+    condition: "{status} IS NULL OR {status} NOT IN ({codes})"
+  invalid_utf8:   # reading replaces an invalid byte with this character
+    action: quarantine
+    applies_to: all
+    condition: "contains(to_json(payload), '\uFFFD')"
+  unknown_event:
+    action: quarantine
+    applies_to: claim_events
+    condition: "payload:event_type::string IS NULL OR payload:event_type::string NOT IN ({event_types})"
+  invalid_change:   # AUTO CDC cannot order or apply such a row
+    action: quarantine
+    applies_to: cdc
+    deletes: true
+    condition: "operation IS NULL OR operation NOT IN ('I', 'U', 'D') OR sequence_ts IS NULL"
+  missing_customer:   # an erasure request that we could not carry out
+    action: quarantine
+    applies_to: erasure_requests
+    condition: "payload:customer_id::string IS NULL OR trim(payload:customer_id::string) = ''"
+  corrupt_record:
+    action: quarantine
+    applies_to: all
+    deletes: true
+    condition: "_corrupt_record IS NOT NULL"
+  rescued_data:
+    action: warn
+    applies_to: all
+    condition: "_rescued_data IS NOT NULL"
+
+# For feeds that send every row every day. In such a feed, a missing row means a deleted record.
+snapshots:
+  gap_days: 3           # a missing key keeps its last good version for this many days
+  min_key_share: 0.95   # a day with fewer keys, compared to the day before, is not accepted
+  # A day that is not accepted makes silver wait and raises an alert. If the drop is real, accept
+  # that day here, for example:
+  #   - {entity: life, domain: policies, day: 2026-02-01, reason: Portfolio sold}
+  accepted_days: []

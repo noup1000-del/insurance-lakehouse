@@ -1,0 +1,24 @@
+# Source codes and the standard code they stand for. Silver translates with this, and the quality
+# gate quarantines a status that is not listed here.
+#
+# Written by hand, and on purpose not derived from config/sources.yml: that file drives the
+# generator, and a mistake there would then cancel itself out. A unit test compares the two.
+status:
+  life:
+    customers: {A: ACTIVE, I: INACTIVE}
+    policies: {A: ACTIVE, L: LAPSED, C: CANCELLED, E: EXPIRED}
+    claims: {R: REPORTED, U: UNDER_REVIEW, A: APPROVED, X: REJECTED, P: PAID}
+    payments: {D: DUE, O: OVERDUE, P: PAID}
+  syariah:
+    customers: {AKTIF: ACTIVE, NONAKTIF: INACTIVE}
+    policies: {AKTIF: ACTIVE, LEWAT: LAPSED, BATAL: CANCELLED, BERAKHIR: EXPIRED}
+    claims: {DILAPORKAN: REPORTED, DITINJAU: UNDER_REVIEW, DISETUJUI: APPROVED, DITOLAK: REJECTED, DIBAYAR: PAID}
+    payments: {JATUH_TEMPO: DUE, TERLAMBAT: OVERDUE, LUNAS: PAID}
+  general:
+    customers: {"1": ACTIVE, "0": INACTIVE}
+    policies: {"1": ACTIVE, "2": LAPSED, "3": CANCELLED, "4": EXPIRED}
+    claims: {"1": REPORTED, "2": UNDER_REVIEW, "3": APPROVED, "4": REJECTED, "5": PAID}
+    payments: {"1": DUE, "2": OVERDUE, "3": PAID}
+
+# Claim events use the same types for every entity
+claim_event_types: [CLAIM_REPORTED, CLAIM_REVIEW_STARTED, CLAIM_APPROVED, CLAIM_REJECTED, CLAIM_PAID]

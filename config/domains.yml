@@ -1,13 +1,31 @@
 # Which tables each entity delivers, and how. The pipeline creates its flows and tables from this.
 #   feed: snapshot = every row, every day, as CSV
 #         cdc      = changes only, as JSON Lines
+#   key:  source name of the business key
 entities:
   life:
     feed: snapshot
-    domains: [customers, policies, claims, payments]
+    domains:
+      customers: {key: customer_id}
+      policies: {key: policy_id}
+      claims: {key: claim_id}
+      payments: {key: payment_id}
   syariah:
     feed: cdc
-    domains: [customers, policies, claims, payments]
+    domains:
+      customers: {key: participant_id}
+      policies: {key: policy_id}
+      claims: {key: claim_id}
+      payments: {key: payment_id}
   general:
     feed: cdc
-    domains: [customers, policies, claims, payments]
+    domains:
+      customers: {key: customer_id}
+      policies: {key: policy_id}
+      claims: {key: claim_id}
+      payments: {key: payment_id}
+
+# JSON feeds that every entity delivers in the same format
+events:
+  claim_events: {key: event_id}
+  erasure_requests: {key: request_id}

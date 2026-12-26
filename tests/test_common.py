@@ -11,17 +11,17 @@ CONFIG = Path(__file__).parent.parent / "config"
 
 def test_domains_match_what_the_generator_delivers():
     delivered = {
-        (entity, domain, source.feed)
+        (entity, domain, source.feed, table.key)
         for entity, source in load_sources().entities.items()
-        for domain in source.tables
+        for domain, table in source.tables.items()
     }
     tables = load_domains(CONFIG / "domains.yml")
-    assert {(t.entity, t.domain, t.feed) for t in tables} == delivered
+    assert {(t.entity, t.domain, t.feed, t.key) for t in tables if t.feed != "event"} == delivered
 
 
 def test_unknown_feed_is_rejected():
     with pytest.raises(ValueError, match="life.*stream"):
-        parse_domains({"entities": {"life": {"feed": "stream", "domains": ["customers"]}}})
+        parse_domains({"entities": {"life": {"feed": "stream", "domains": {}}}, "events": {}})
 
 
 def test_count_differences_finds_missing_duplicated_and_unexpected_files():
