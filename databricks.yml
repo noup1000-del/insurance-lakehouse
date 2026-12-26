@@ -30,6 +30,10 @@ variables:
   landing_volume:
     description: Volume that receives the raw source files
     default: files
+  warehouse_id:
+    description: SQL warehouse that runs the alert query
+    lookup:
+      warehouse: Serverless Starter Warehouse
 
 experimental:
   # Dev has its own catalog, so schemas need no dev_<user>_ prefix (ADR 0001).

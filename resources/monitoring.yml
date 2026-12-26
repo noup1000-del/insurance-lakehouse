@@ -1,0 +1,52 @@
+# A refused Life snapshot makes silver wait, but the pipeline run still ends as completed.
+# This job runs the pipeline and then checks for waiting days, so that waiting is never silent.
+# Run it with: databricks bundle run load_and_check
+resources:
+  jobs:
+    load_and_check:
+      name: load_and_check
+      max_concurrent_runs: 1
+      tasks:
+        - task_key: load
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.insurance_lakehouse.id}
+        - task_key: check_waiting_snapshots
+          depends_on:
+            - task_key: load
+          run_if: ALL_DONE   # also check when the pipeline failed
+          alert_task:
+            alert_id: ${resources.alerts.waiting_snapshots.id}
+            warehouse_id: ${var.warehouse_id}
+            subscribers:
+              # Whoever deploys. The address is filled in then, so it is not in this public repo.
+              - user_name: ${workspace.current_user.userName}
+
+  alerts:
+    waiting_snapshots:
+      display_name: "Insurance lakehouse (${bundle.target}): snapshot is waiting"
+      warehouse_id: ${var.warehouse_id}
+      # Table names, dates and counts only: the result is sent by email
+      query_text: |
+        SELECT
+          count(*) AS waiting_days,
+          coalesce(array_join(array_sort(collect_list(concat(
+            entity, '.', domain, ' ', day, ': ', keys, ' keys, was ', previous_keys))), '; '),
+            'none') AS waiting
+        FROM ${var.catalog}.${resources.schemas.bronze.name}.snapshot_days
+        WHERE NOT is_accepted
+      evaluation:
+        source: {name: waiting_days}
+        comparison_operator: GREATER_THAN
+        threshold:
+          value: {double_value: 0}
+        empty_result_state: ERROR   # the query always returns one row
+      custom_summary: "{{ALERT_NAME}}"
+      custom_description: |
+        Silver waits for these snapshots, because too many keys are missing: {{QUERY_RESULT_TABLE}}
+        Ask the source to deliver the missing rows. If the drop is real, accept the day in
+        config/quality_rules.yml (accepted_days) and deploy.
+      # Required by Databricks, but not used: the job evaluates the alert after every load
+      schedule:
+        pause_status: PAUSED
+        quartz_cron_schedule: "0 0 7 * * ?"
+        timezone_id: Asia/Jakarta
