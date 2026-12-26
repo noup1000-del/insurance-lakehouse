@@ -1,6 +1,19 @@
 """Turn the rules in config/quality_rules.yml into SQL for the quality gate (ADR 0004).
 
+Place in the flow: bronze -> quality gate -> silver. src/quality/gate.py runs the SQL made here.
 Everything here is plain text in, SQL text out, so it can be tested without Spark.
+
+Steps:
+1. Read and check the rules, the valid codes and the settings for snapshots.
+2. For each rule, make a CASE expression that gives the rule's name for a bad row.
+3. Combine them into one array per row, so that a row keeps all its reasons and not just the first.
+4. Make one expectation per rule, which only counts.
+5. Make the query that decides per snapshot day whether enough keys arrived.
+
+Why SQL text and not a Python UDF: Spark can optimise SQL expressions, and they run without moving
+rows to Python.
+
+Exam: Data Transformation, Cleansing, and Quality (expectations, quarantine).
 """
 
 from dataclasses import dataclass
@@ -12,12 +25,15 @@ import yaml
 
 from common.domains import SourceTable
 
+# There is no "fail" on purpose: a failing expectation writes the row to the event log (ADR 0003).
 ACTIONS = ("quarantine", "warn")
 UNKNOWN_SOURCE = "unknown_source"  # reason for rows from a folder that domains.yml does not list
 
 
 @dataclass(frozen=True)
 class Rule:
+    """One rule from config/quality_rules.yml. That file explains the fields."""
+
     name: str
     action: str
     applies_to: str
@@ -25,6 +41,9 @@ class Rule:
     deletes: bool = False  # also check CDC delete rows
 
     def covers(self, table: SourceTable) -> bool:
+        """True if this rule checks that table: by domain name, by feed type, or because it checks
+        all.
+        """
         groups = {"all", table.feed, table.domain}
         if table.feed in ("snapshot", "cdc"):
             groups.add("tables")
@@ -43,6 +62,8 @@ class AcceptedDay:
 
 @dataclass(frozen=True)
 class QualityConfig:
+    """Everything from config/quality_rules.yml, after the checks."""
+
     rules: list[Rule]
     gap_days: int
     min_key_share: float
@@ -57,11 +78,14 @@ class Codes:
     claim_event_types: list[str]
 
 
+# Checks the config before any table is defined. A mistake then stops the update at the start,
+# and not halfway through a load.
 def parse_quality(raw: dict[str, Any], tables: list[SourceTable]) -> QualityConfig:
     rules = [Rule(name=name, **spec) for name, spec in raw["rules"].items()]
     for rule in rules:
         if rule.action not in ACTIONS:
             raise ValueError(f"{rule.name}: action must be one of {ACTIONS}, got {rule.action!r}")
+        # A rule that matches nothing would never fire, and nobody would notice.
         if not any(rule.covers(table) for table in tables):
             raise ValueError(f"{rule.name}: applies_to {rule.applies_to!r} matches no table")
     snapshots = raw["snapshots"]
@@ -82,6 +106,7 @@ def parse_codes(raw: dict[str, Any]) -> Codes:
     return Codes(status=raw["status"], claim_event_types=raw["claim_event_types"])
 
 
+# Readers for the two config files. The pipeline passes the path that the bundle sets.
 def load_quality(path: Path, tables: list[SourceTable]) -> QualityConfig:
     return parse_quality(yaml.safe_load(path.read_text(encoding="utf-8")), tables)
 
@@ -90,6 +115,7 @@ def load_codes(path: Path) -> Codes:
     return parse_codes(yaml.safe_load(path.read_text(encoding="utf-8")))
 
 
+# Values for a SQL IN (...) list. An empty list gives `IN ()`, which is not valid SQL.
 def _text_list(values: list[str]) -> str:
     return ", ".join(f"'{value}'" for value in values)
 
@@ -100,7 +126,11 @@ def is_table(table: SourceTable) -> str:
 
 
 def rule_sql(rule: Rule, tables: list[SourceTable], codes: Codes) -> str:
-    """SQL that gives the rule's name for a bad row, and null for a good one."""
+    """SQL that gives the rule's name for a bad row, and null for a good one.
+
+    Example: CASE WHEN ((entity = 'life' AND event_type = 'claims' AND (...)) OR ...) THEN
+    'null_key' END
+    """
     checks = []
     for table in tables:
         if not rule.covers(table):
@@ -125,14 +155,20 @@ def broken_rules_sql(
     names = [rule_sql(rule, tables, codes) for rule in rules if rule.action == action]
     if action == "quarantine":
         known = " OR ".join(f"({is_table(table)})" for table in tables)
+        # IS NOT TRUE also catches null, for example when the entity could not be read from the
+        # path.
         names.append(f"CASE WHEN ({known}) IS NOT TRUE THEN '{UNKNOWN_SOURCE}' END")
+    # array() holds one entry per rule: its name, or null when the row is fine. array_compact
+    # removes the nulls, so a good row has an empty array and size() = 0.
     return f"array_compact(array({', '.join(names)}))"
 
 
 def expectations(rules: list[Rule]) -> dict[str, str]:
     """One expectation per rule, so that the pipeline counts how often each rule is broken.
 
-    They look only at the rule names, never at the source values.
+    An expectation is a condition that must be TRUE for a good row, so it is the opposite of a rule
+    in config. These look only at the rule names, never at the source values, so nothing personal
+    can end up in the event log.
     """
     columns = {"quarantine": "_quarantine_reasons", "warn": "_warnings"}
     names = [(rule.name, columns[rule.action]) for rule in rules]
@@ -141,9 +177,23 @@ def expectations(rules: list[Rule]) -> dict[str, str]:
 
 
 def snapshot_days_sql(events: str, tables: list[SourceTable], config: QualityConfig) -> str:
-    """SQL that counts the good keys per snapshot table and day, and accepts or refuses the day."""
+    """SQL that counts the good keys per snapshot table and day, and accepts or refuses the day.
+
+    A snapshot with half of its rows would look like thousands of deletes. So a day needs a minimum
+    share of the keys of the day before, or a manual approval in config.
+
+    How it works:
+    1. `days` counts the distinct good keys. Distinct, because a duplicate row must not hide a
+       missing one.
+    2. `compared` adds the count of the day before, with the window function lag().
+    3. The last step decides. The first day is always accepted.
+
+    Exam: Developing Code for Data Processing (window functions).
+    """
     snapshots = [table for table in tables if table.feed == "snapshot"]
+    # The key has another name in each table, so CASE picks the right one.
     keys = " ".join(f"WHEN {is_table(table)} THEN {table.value(table.key)}" for table in snapshots)
+    # Starts with `false`, so that the SQL is also valid when no day was accepted by hand.
     by_hand = " OR ".join(
         ["false"]
         + [
