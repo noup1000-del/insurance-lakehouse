@@ -1,3 +1,8 @@
+"""Unit tests for src/common: the list of source tables and the row count comparison.
+
+Place in the flow: none, they run without Databricks. See ADR 0002.
+"""
+
 from pathlib import Path
 
 import pytest
@@ -9,6 +14,8 @@ from generator.sources import load_sources
 CONFIG = Path(__file__).parent.parent / "config"
 
 
+# Proves that the pipeline's config and the generator agree on tables, feeds and keys. The two files
+# are written separately, so a mistake in one of them shows here.
 def test_domains_match_what_the_generator_delivers():
     delivered = {
         (entity, domain, source.feed, table.key)
@@ -19,11 +26,14 @@ def test_domains_match_what_the_generator_delivers():
     assert {(t.entity, t.domain, t.feed, t.key) for t in tables if t.feed != "event"} == delivered
 
 
+# Proves that a typing error in the config stops the pipeline instead of skipping an entity
+# silently.
 def test_unknown_feed_is_rejected():
     with pytest.raises(ValueError, match="life.*stream"):
         parse_domains({"entities": {"life": {"feed": "stream", "domains": {}}}, "events": {}})
 
 
+# Proves that the comparison finds all three problems: missing, loaded twice, and unexpected.
 def test_count_differences_finds_missing_duplicated_and_unexpected_files():
     source = {"a": 1, "b": 2, "c": 3}
     assert count_differences(source, dict(source)) == []

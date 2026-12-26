@@ -1,3 +1,9 @@
+"""Unit tests for generator/faults.py: the manifest must be exact.
+
+Place in the flow: none, they run without Databricks. The data tests trust the manifest completely,
+so it is tested here first. The rates are high, so that a short run contains every fault.
+"""
+
 import csv
 import io
 import json
@@ -37,6 +43,7 @@ FAULTS = replace(
 )
 
 
+# Runs the whole generator in memory, with faults.
 def run(entity, faults=FAULTS):
     """All files as {path: (feed, domain, bytes)}, plus the manifest."""
     injector = FaultInjector(faults, CONFIG, SOURCES, entity)
@@ -78,10 +85,12 @@ def clean(entity):
     }
 
 
+# Proves that the faults are repeatable too, so the manifest fits files that were uploaded earlier.
 def test_same_seed_gives_the_same_faults(entity, result):
     assert run(entity) == result
 
 
+# Proves that the manifest lists exactly what is wrong in the files, by counting it a second way.
 def test_manifest_matches_what_is_in_the_files(entity, result):
     files, manifest = result
     found = Counter()
@@ -108,6 +117,7 @@ def test_manifest_matches_what_is_in_the_files(entity, result):
     assert set(recorded) == {kind for feed in feeds for kind in FAULTS.rates[feed]}
 
 
+# Proves that faults never lose a row, not even a late one.
 def test_no_rows_are_lost(result, clean):
     files, manifest = result
     added = sum(e["fault"] in ("duplicate", "unknown_event") for e in manifest)
@@ -115,6 +125,7 @@ def test_no_rows_are_lost(result, clean):
     assert total == sum(len(file.rows) for file in clean.values()) + added
 
 
+# Proves that every fault can be traced back to a real clean row.
 def test_manifest_points_at_real_clean_rows(entity, result, clean):
     keys = set()
     for file in clean.values():
@@ -128,6 +139,7 @@ def test_manifest_points_at_real_clean_rows(entity, result, clean):
             assert (entry["domain"], entry["record_key"], entry["sequence"]) in keys
 
 
+# Proves that the bad byte is really invalid UTF-8, and not just an unusual character.
 def test_invalid_utf8_really_fails_to_decode(result):
     for _, _, content in result[0].values():
         if b"\xe9" in content:
@@ -135,6 +147,8 @@ def test_invalid_utf8_really_fails_to_decode(result):
                 content.decode("utf-8")
 
 
+# Proves that erasure requests and the keys of delete rows are never damaged. We could not carry out
+# such an erasure.
 def test_erasures_always_get_through(result, clean):
     files, _ = result
     for path, (feed, _, content) in files.items():
@@ -145,6 +159,8 @@ def test_erasures_always_get_through(result, clean):
             assert all(next(iter(r["data"].values())) for r in rows if r["op"] == "D")
 
 
+# Proves that the new column starts on day 10 and that a customer keeps the same value. Otherwise
+# every day would look like a change of every customer.
 def test_new_column_starts_on_day_10_and_is_stable():
     tiers = {}
     for path, (_, domain, content) in run("life")[0].items():
@@ -161,6 +177,8 @@ def test_new_column_starts_on_day_10_and_is_stable():
                 assert tiers[row["customer_id"]] == row["loyalty_tier"]
 
 
+# Proves that both formats exist after day 15: late rows still have the old one. Silver must accept
+# both in the same file.
 def test_amounts_become_text_on_day_15_also_for_late_rows():
     seen = Counter()
     for path, (_, domain, content) in run("general")[0].items():
@@ -178,6 +196,7 @@ def test_amounts_become_text_on_day_15_also_for_late_rows():
     assert seen[False, True] > 0  # old format arriving after the change
 
 
+# Proves that a fault that a feed cannot have is refused.
 def test_impossible_fault_for_a_feed_is_rejected():
     raw = yaml.safe_load(DEFAULT_PATH.read_text(encoding="utf-8"))
     raw["rates"]["snapshot"]["late"] = 0.1

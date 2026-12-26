@@ -1,12 +1,25 @@
-"""Every landing file must be in bronze completely, and only once."""
+"""Every landing file must be in bronze completely, and only once.
+
+Place in the flow: compares landing with bronze (ADR 0002).
+
+Steps:
+1. Count the lines of every landing file, minus the header of a CSV file.
+2. Count the rows per file in bronze.
+3. Compare per file.
+
+Exam: Data Transformation, Cleansing, and Quality (reconciliation).
+"""
 
 import pytest
 
 from common.reconciliation import count_differences
 
+# Marks all tests in this file as data tests, which a plain `pytest` skips.
 pytestmark = pytest.mark.data
 
 
+# Proves that Auto Loader loaded each file exactly once. A missing file, a file loaded twice (for
+# example after renaming a flow) and lost rows all give a difference.
 def test_bronze_has_every_row_of_every_landing_file(spark, bundle_vars, request):
     v = bundle_vars
     first = request.config.getoption("--from-date")
@@ -17,6 +30,8 @@ def test_bronze_has_every_row_of_every_landing_file(spark, bundle_vars, request)
 
     # Count plain lines, so the source side does not depend on how bronze parses the files.
     lines = (
+        # recursiveFileLookup reads all subfolders and switches off partition discovery, so that the
+        # ingest_date folders do not become a column.
         spark.read.option("recursiveFileLookup", True)
         .text(f"/Volumes/{v['catalog']}/{v['landing_schema']}/{v['landing_volume']}")
         .groupBy("_metadata.file_path")

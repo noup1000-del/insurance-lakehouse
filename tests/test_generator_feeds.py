@@ -1,3 +1,9 @@
+"""Unit tests for generator/feeds.py: the files must tell the same story as the simulation.
+
+Place in the flow: none, they run without Databricks. They read the rendered files back, as bronze
+will do. Tests for the other feed type are skipped: Life has no CDC, the others have no snapshots.
+"""
+
 import csv
 import io
 import json
@@ -47,6 +53,7 @@ def days(entity):
     return result
 
 
+# Proves that no product fills a field that its source system does not send.
 def test_config_covers_the_same_entities_and_their_attributes():
     assert set(SOURCES.entities) == set(CONFIG.entities)
     for entity, products in CONFIG.entities.items():
@@ -54,6 +61,7 @@ def test_config_covers_the_same_entities_and_their_attributes():
         assert all(set(product.attributes) <= mapped for product in products)
 
 
+# Proves that a snapshot is complete every day. A missing row would mean a delete.
 def test_snapshot_has_every_current_row_every_day(entity, days):
     if SOURCES.entities[entity].feed != "snapshot":
         pytest.skip("cdc entity")
@@ -64,6 +72,8 @@ def test_snapshot_has_every_current_row_every_day(entity, days):
             assert {row["snapshot_date"] for row in files[domain]} == {str(day.date)}
 
 
+# Proves that the CDC files alone are enough to rebuild the final state, and that a delete holds
+# only the key. This is what AUTO CDC does in silver.
 def test_replaying_the_cdc_files_gives_the_final_state(entity, days):
     source = SOURCES.entities[entity]
     if source.feed != "cdc":
@@ -88,6 +98,7 @@ def test_replaying_the_cdc_files_gives_the_final_state(entity, days):
             )
 
 
+# Proves that there is one event per claim change, each with its own ID.
 def test_claim_events_match_the_claim_changes(days):
     events = [event for _, files in days for event in files.get("claim_events", [])]
     changes = [c for day, _ in days for c in day.changes if c.domain == "claims" and c.op != "D"]
@@ -97,12 +108,14 @@ def test_claim_events_match_the_claim_changes(days):
     ]
 
 
+# Proves that every erasure reaches its own feed on the right day.
 def test_erasure_requests_have_their_own_feed(days):
     for day, files in days:
         requests = [row["customer_id"] for row in files.get("erasure_requests", [])]
         assert requests == [erasure.customer_id for erasure in day.erasures]
 
 
+# Proves that a rerun gives byte-identical files, so an upload can be repeated.
 def test_writing_twice_gives_identical_files(tmp_path, entity):
     day = next(simulate(CONFIG, entity))
     files = list(build_files(day, entity, SOURCES))
@@ -112,6 +125,7 @@ def test_writing_twice_gives_identical_files(tmp_path, entity):
     assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == first
 
 
+# Proves that a mapping to a field that does not exist is refused.
 def test_unknown_model_field_is_rejected():
     raw = yaml.safe_load(DEFAULT_PATH.read_text(encoding="utf-8"))
     raw["entities"]["life"]["tables"]["customers"]["fields"]["shoe"] = "shoe_size"

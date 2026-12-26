@@ -1,4 +1,10 @@
-"""Data tests run against deployed tables: pytest -m data --target dev"""
+"""Data tests run against deployed tables: pytest -m data --target dev
+
+Place in the flow: they compare layers with each other and with the generator's manifest (ADR 0002,
+ADR 0004). They only read. This file gives them:
+1. bundle_vars: the catalog and schema names of the chosen target.
+2. spark: a session on serverless compute, through Databricks Connect.
+"""
 
 import json
 import os
@@ -9,7 +15,10 @@ import pytest
 
 @pytest.fixture(scope="session")
 def bundle_vars(request) -> dict[str, str]:
-    """Catalog, schema and volume names, from the same bundle that deploys them."""
+    """Catalog, schema and volume names, from the same bundle that deploys them.
+
+    So the tests can never look at other names than the pipeline uses.
+    """
     target = request.config.getoption("--target")
     result = subprocess.run(
         ["databricks", "bundle", "validate", "-t", target, "-o", "json"],
@@ -22,6 +31,9 @@ def bundle_vars(request) -> dict[str, str]:
 
 @pytest.fixture(scope="session")
 def spark():
+    # Databricks Connect sends the Spark plan to serverless compute and returns only the result.
+    # Imported here, so that the unit tests do not need it.
+    # Exam: Developing Code for Data Processing (Databricks Connect).
     from databricks.connect import DatabricksSession
 
     # On Databricks compute these point at the local session, and Connect cannot use them.

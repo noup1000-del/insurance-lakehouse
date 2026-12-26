@@ -1,6 +1,9 @@
 """The quality gate must reject exactly the faulty rows, and lose none.
 
-Needs the local manifest: python -m generator --output generator/output
+Place in the flow: checks bronze -> quality gate (ADR 0004), and the pipeline's event log (ADR
+0003). Needs the local manifest: python -m generator --output generator/output
+
+Exam: Data Transformation, Cleansing, and Quality (quarantine), Monitoring and Alerting (event log).
 """
 
 import json
@@ -32,6 +35,7 @@ def names(bundle_vars):
     }
 
 
+# Proves that the gate loses no row and checks none twice.
 def test_gate_checks_every_bronze_row_once(spark, names):
     def per_file(table):
         return dict(
@@ -42,6 +46,8 @@ def test_gate_checks_every_bronze_row_once(spark, names):
     assert not differences, "\n".join(differences[:20])
 
 
+# Proves both sides at once: every faulty row is in the right quarantine table with the right
+# reason, and no good row was rejected. explode gives one row per reason.
 def test_quarantine_has_exactly_the_injected_faults(spark, names):
     lines = [x for p in sorted(MANIFEST.glob("*.jsonl")) for x in p.read_text("utf-8").splitlines()]
     assert lines, f"no manifest in {MANIFEST}; run the generator first"
@@ -66,6 +72,8 @@ def test_quarantine_has_exactly_the_injected_faults(spark, names):
     print(f"quarantine matches the manifest: {dict(sorted(totals.items()))}")
 
 
+# Proves that every Life day so far has enough keys. If it fails, silver is waiting: that can be
+# correct, so look at the delivery first.
 def test_no_snapshot_is_waiting(spark, names):
     days = spark.table(f"{names['bronze']}.snapshot_days")
     assert days.count() > 0
@@ -77,6 +85,8 @@ def test_no_snapshot_is_waiting(spark, names):
 PERSONAL = r'(CU|PO|CL|PA|ER)[0-9]{7}|@example[.]|national_id"?[:=] ?"?[0-9]'
 
 
+# Proves that no customer data leaked into the event log, where we could not erase it. event_log()
+# is a table function that reads the log of one pipeline.
 def test_event_log_has_no_personal_data(spark, request):
     target = request.config.getoption("--target")
     command = ["databricks", "bundle", "summary", "-t", target, "-o", "json"]

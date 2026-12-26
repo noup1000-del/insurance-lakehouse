@@ -1,5 +1,12 @@
 """Every fault in the generator's manifest must be in bronze, in the right file, and no others.
 
+Place in the flow: compares bronze with the generator's answer sheet (ADR 0002).
+
+Steps:
+1. Read the manifest: which fault is in which file, and how often.
+2. Find the same faults in bronze with one query per fault.
+3. Compare per fault and file.
+
 Needs the local manifest: python -m generator --output generator/output
 """
 
@@ -26,9 +33,11 @@ def fault_queries(events: str) -> dict[str, str]:
     def matching(condition: str) -> str:
         return f"SELECT file, count(*) FROM {events} WHERE {condition} GROUP BY file"
 
+    # CDC rows wrap the source row in `data`. ::string casts a VARIANT field to text.
     def value(feed: str, field: str) -> str:
         return f"payload:{'data.' if feed == 'cdc' else ''}{field}::string"
 
+    # Key and status have other names per source, so each table gets its own condition.
     def any_table(template) -> str:
         return " OR ".join(
             f"(entity = '{e}' AND event_type = '{d}' AND {template(feed, table)})"
@@ -46,8 +55,10 @@ def fault_queries(events: str) -> dict[str, str]:
             SELECT file, sum(copies - 1) FROM (
                 SELECT file, count(*) AS copies FROM {events} GROUP BY file, to_json(payload)
             ) WHERE copies > 1 GROUP BY file""",
+        # A late row was changed on an earlier day than the day on which it was delivered.
         "late": matching("to_date(sequence_ts) < ingest_date"),
         "unknown_event": matching(f"payload:event_type::string = '{faults.unknown_event_type}'"),
+        # Reading replaced the invalid byte with U+FFFD, so that is what bronze holds.
         "invalid_utf8": matching("contains(to_json(payload), '\ufffd')"),
     }
     # Drift: the manifest has one entry per file, so count each file once
@@ -57,6 +68,8 @@ def fault_queries(events: str) -> dict[str, str]:
         for d in faults.new_columns
     )
     queries["new_column"] = f"SELECT DISTINCT file, 1 FROM {events} WHERE {columns}"
+    # schema_of_variant gives the type of the stored value. It is how a type change shows up in a
+    # VARIANT.
     amounts = " OR ".join(
         f"(entity = '{d.entity}' AND event_type = '{d.domain}' "
         f"AND schema_of_variant(payload:data.{name}) = 'STRING')"
@@ -68,6 +81,8 @@ def fault_queries(events: str) -> dict[str, str]:
     return queries
 
 
+# Proves that bronze changes nothing: every injected fault arrives as it was sent, so later layers
+# can find it. An extra fault would mean that loading itself damaged data.
 def test_bronze_has_exactly_the_injected_faults(spark, bundle_vars, request):
     v = bundle_vars
     first = request.config.getoption("--from-date")

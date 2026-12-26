@@ -1,3 +1,9 @@
+"""Unit tests for the quality gate: the rules in config and the SQL made from them (ADR 0004).
+
+Place in the flow: none, they run without Databricks. They check the text of the SQL. Whether that
+SQL finds the right rows is proven by tests/data/test_quality_gate.py.
+"""
+
 import re
 from datetime import date
 from pathlib import Path
@@ -26,10 +32,13 @@ RULES = {rule.name: rule for rule in QUALITY.rules}
 
 
 @pytest.fixture
+# A fresh copy of the real config for each test, so that a test can damage it safely.
 def raw():
     return yaml.safe_load((ROOT / "config" / "quality_rules.yml").read_text(encoding="utf-8"))
 
 
+# Proves that the handwritten codes equal what the sources send. It found a real mistake: an event
+# name that does not exist.
 def test_handwritten_codes_match_the_source_systems():
     for entity, source in load_sources().entities.items():
         for domain, table in source.tables.items():
@@ -38,6 +47,7 @@ def test_handwritten_codes_match_the_source_systems():
     assert set(CODES.claim_event_types) == set(EVENT_TYPES.values())
 
 
+# Proves that each source is checked with its own key name and its own codes.
 def test_key_and_codes_differ_per_source():
     sql = rule_sql(RULES["null_key"], TABLES, CODES)
     assert "payload:customer_id::string IS NULL" in sql  # life
@@ -47,16 +57,19 @@ def test_key_and_codes_differ_per_source():
     assert "claim_events" not in codes
 
 
+# Proves that a delete, which holds only a key, is not rejected for a missing status.
 def test_delete_rows_are_checked_only_by_rules_that_ask_for_it():
     assert "DISTINCT FROM 'D'" not in rule_sql(RULES["null_key"], TABLES, CODES)
     assert "DISTINCT FROM 'D'" in rule_sql(RULES["invalid_code"], TABLES, CODES)
 
 
+# Proves that a warning alone never keeps a row out of silver.
 def test_warnings_are_not_quarantine_reasons():
     assert "rescued_data" not in broken_rules_sql(QUALITY.rules, "quarantine", TABLES, CODES)
     assert "rescued_data" in broken_rules_sql(QUALITY.rules, "warn", TABLES, CODES)
 
 
+# Proves that a misspelled rule is refused. Otherwise it would never fire.
 def test_unknown_action_or_scope_is_rejected(raw):
     raw["rules"]["null_key"]["action"] = "fail"
     with pytest.raises(ValueError, match="null_key: action"):
@@ -66,6 +79,7 @@ def test_unknown_action_or_scope_is_rejected(raw):
         parse_quality(raw, TABLES)
 
 
+# Proves that a day accepted by hand reaches the SQL, and that a wrong table is refused.
 def test_accepted_day_must_be_a_snapshot_table(raw):
     day = {"entity": "life", "domain": "policies", "day": date(2026, 2, 1), "reason": "Sold"}
     raw["snapshots"]["accepted_days"] = [day]
@@ -76,13 +90,18 @@ def test_accepted_day_must_be_a_snapshot_table(raw):
         parse_quality(raw, TABLES)
 
 
+# Proves that expectations never touch source values, so that they cannot write them to the event
+# log.
 def test_expectations_see_rule_names_only():
     pattern = r"NOT array_contains\((_quarantine_reasons|_warnings), '\w+'\)"
     assert all(re.fullmatch(pattern, sql) for sql in expectations(QUALITY.rules).values())
 
 
 def test_pipeline_code_has_no_failing_expectations():
-    """A failing expectation writes the whole row, with personal data, to the event log."""
+    """Proves that nobody added a failing expectation to the pipeline (ADR 0003).
+
+    When such an expectation fails, Databricks writes the whole row to the event log.
+    """
     forbidden = re.compile(r"@dp\.expect\w*_or_fail|ON VIOLATION FAIL", re.IGNORECASE)
     files = [p for p in (ROOT / "src").rglob("*") if p.suffix in (".py", ".sql")]
     assert files
