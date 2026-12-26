@@ -72,11 +72,37 @@ Three days is a setting. It also limits how much history each run reads.
 
 This does not need to know which key a blank row belongs to. The key is simply missing that day, and the gap is filled.
 
-### 3. A stop for damaged snapshots
+### 3. How the completed snapshot reaches AUTO CDC
 
-If a file is cut off, many keys disappear at once. Filling the gaps would hide that for three days and then delete them all. So the run stops when a snapshot has fewer than 95% of the keys of the last accepted one. Someone must then check the file. The percentage is a setting.
+AUTO CDC from snapshot can get its snapshot in three ways. We tested all three on the Life data in dev:
 
-### 4. Rejected CDC rows
+| | A. Python function | B. Materialized view, by name | C. SQL with a version query |
+|---|---|---|---|
+| Reads a table of its own pipeline | **Refused**, the whole update fails | Yes | Yes |
+| Pipeline sees the dependency | No | Yes | Yes |
+| New rows used in the same run | Not possible | Yes | Yes |
+| 28 days loaded in one run | Not possible | **Only the last day** | All days, in order |
+| Start and end dates in the history | Not possible | Time of the run | Snapshot date |
+| Full refresh of silver | Not possible | **History is lost** | History is rebuilt from the gate |
+
+**We use C:** `CREATE FLOW ... AS AUTO CDC INTO ... FROM SNAPSHOT (query) WITH VERSION (query)`. The version query picks the next day after `last_snapshot_version()`. The snapshot query builds the completed snapshot for that day. Databricks repeats this until no day is left.
+
+- **Why not A:** a function runs outside the pipeline's graph, so it may not read the pipeline's own tables. The error is `REFERENCE_DLT_DATASET_OUTSIDE_QUERY_DEFINITION`. It appears with and without a `collect`, so the read itself is the problem. We did not test `depends_on`, because it only sets the order. A function works only for data from outside the pipeline.
+- **Why not B:** the view makes the dependency visible, but it holds one snapshot at a time. For the 30 historical days we would need 30 runs with a changing date, and again after every full refresh. If a daily run is skipped, that day's changes are merged into the next one.
+- **No `collect` needed:** the version is chosen in a query, not in Python. The erasure log is applied with a `LEFT ANTI JOIN` inside the snapshot query, on the keyed hash of ADR 0003.
+- The SQL is generated per table from config, so that Life stays metadata-driven like the rest.
+
+### 4. A stop for damaged snapshots
+
+If a file is cut off, many keys disappear at once. Filling the gaps would hide that for three days and then delete them all. So a day is only accepted when it has at least 95% of the keys of the day before. The percentage is a setting.
+
+The version query returns nothing for a day that is not accepted. Silver then keeps its last good state and **waits**, while bronze, the gate and the other entities continue. When the missing rows arrive, the next run picks the day up by itself.
+
+- **Waiting is silent:** the run ends as completed. The number of keys per day is therefore a table with an expectation that warns, and an alert on it is needed before production.
+- **A failing expectation is not used for this.** It stops the update, but the error message in the event log contained a full customer row, with name and national ID.
+- If a drop is real, for example after a sold portfolio, someone must be able to accept that day by hand. This becomes a setting per table and day.
+
+### 5. Rejected CDC rows
 
 Syariah and General send complete rows, so the next change to a record repairs a missed one. If the rejected row was the last change, the record stays out of date: for example, a cancelled policy remains active. In our data, 102 CDC rows have an invalid status code.
 
@@ -87,18 +113,33 @@ Rows can therefore be released from quarantine after the cause is fixed, for exa
 - Real deletes in Life that do not come from an erasure are seen three days late, and the end date in the history is three days late as well.
 - A record that is rejected on its first day is missing until the next day. Its policies or claims point to the unknown member in gold until then.
 - The comparison with the previous snapshot is still done by Databricks. We only decide what it compares.
+- While a day waits, a new entry in the erasure log has no effect on silver yet. The erasure job deletes directly from silver (ADR 0003), so it does not depend on this.
 - Quarantine tables contain personal data and are part of every erasure. Rows with a blank customer key are found by national ID.
 - Streams from bronze into the gate and quarantine use `skipChangeCommits` (ADR 0003).
 
-## To test before this is accepted
+## Test results
 
-1. **Order within one run.** The snapshot function reads tables that the same pipeline is filling. Does Databricks wait for them, or does Life run a day behind? If it does not wait, the `depends_on` setting (Public Preview) may solve it.
-2. **False deletes.** With the completed snapshots, are there zero false deletes over the 30 days, and are only the three erased customers gone?
-3. **Quarantine against the manifest.** Do the quarantine tables contain exactly the faults that the generator injected?
-4. **Stop.** Does a snapshot with half of its rows stop the run without changing silver?
+Tested in dev on 2026-12-26 with the four Life tables, in a separate schema ([experiments/snapshots](../../experiments/snapshots)). Option A was refused before it could load anything, so the results are for B and C.
+
+| Test | B. Materialized view | C. SQL with a version query |
+|---|---|---|
+| 1. Order within one run | New days were used in the same run | New days were used in the same run |
+| 2. False deletes over 30 days | Cannot show it: the days were not loaded one by one | **None.** 3 customers, 4 policies and 12 payments are gone, all of the three erased customers |
+| 3. Quarantine against the manifest | Same gate | **Equal per file:** 187 faults (84 blank keys, 75 invalid codes, 28 invalid UTF-8), none missing or extra |
+| 4. Snapshot with half of its rows | With a failing expectation the update stopped and the target was unchanged. Without one, the damaged day was loaded | Silver unchanged, the update completed. The day was loaded after the rest arrived |
+
+Also checked:
+
+- A customer in the erasure log before the load never appeared. One added later was gone after the next accepted snapshot, without waiting three days.
+- After a full refresh of the customers table, C had the same 2,707 versions as before. B had only current rows.
+- The event log had no warnings about unsupported operations.
+
+Not tested: the unknown event types and the CDC feeds behind the same gate, and the manual acceptance of a day. They are part of building the gate.
 
 ## References
 
 - [AUTO CDC from snapshot](https://docs.databricks.com/aws/en/ldp/developer/ldp-python-ref-apply-changes-from-snapshot)
+- [AUTO CDC in SQL, including `WITH VERSION`](https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-syntax-ddl-create-streaming-table-auto-cdc)
+- [`last_snapshot_version`](https://docs.databricks.com/aws/en/sql/language-manual/functions/last_snapshot_version)
 - [Expectations](https://docs.databricks.com/aws/en/ldp/expectations)
 - [Expectation patterns, including quarantine](https://docs.databricks.com/aws/en/ldp/expectation-patterns)
