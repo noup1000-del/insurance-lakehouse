@@ -73,7 +73,7 @@ A scheduled job, at most once a day and only when there are open requests:
 3. **Bronze, quarantine and silver:** `DELETE` the rows of the keys in the log. Databricks supports this on streaming tables and on [AUTO CDC targets](https://docs.databricks.com/aws/en/ldp/cdc-advanced).
 4. **Gold:** refresh. Materialized views process deletions in their sources by themselves.
 5. **Purge:** `REORG TABLE ... APPLY (PURGE)` on each changed table. Deletion vectors are on, so `DELETE` only marks rows as removed.
-6. **Verify**, and record the completion time in the log.
+6. **Verify**, including the event log (section 7), and record the completion time in the log.
 
 When the request is closed, the erasure request itself and the source's delete rows for the customer and policies are removed from landing and bronze as well. They contain plain IDs, which would undo the hashing in the log. From then on, the log is the proof that the erasure happened.
 
@@ -101,6 +101,24 @@ Deleted rows remain in old files, and in time travel, until VACUUM removes those
 - **Retention stays at the default of 7 days.** For streaming tables and materialized views, 7 days is also the minimum that [predictive optimization](https://docs.databricks.com/aws/en/optimizations/predictive-optimization) keeps.
 - **Predictive optimization runs VACUUM.** It is enabled on our bronze schema. Its documentation does not mention `REORG ... PURGE`, so the job does that itself.
 - **An erasure is complete only when VACUUM has run**, so at least 7 days after the purge. The job checks this before it closes the request. `VACUUM` can also be run by hand on these tables, but a shorter period than the retention is refused.
+
+### 7. The pipeline event log
+
+Personal data can also end up in the pipeline's event log. In a test for ADR 0004, a failing expectation wrote a complete customer row to it, with name and national ID. Databricks keeps pipeline events in two places:
+
+| Place | What it held in our test | Retention |
+|---|---|---|
+| Event log of the pipeline, a hidden table in the pipeline's own schema (`bronze`) | The full customer row, in two error events | [The documentation](https://docs.databricks.com/aws/en/ldp/monitor-event-logs) names no period, and we found no setting for it. We treat it as **kept for as long as the pipeline exists** |
+| Copy in `system.lakeflow.pipeline_events` | The same two events, but only the error code, without the row | [395 days](https://docs.databricks.com/aws/en/admin/system-tables/pipeline-events), and its rows are never changed or deleted |
+
+We cannot count on removing a row from either of them. Databricks warns that a pipeline can fail when its event log is deleted, and does not describe how to delete single events. So we keep personal data out:
+
+- **No failing expectations** (`expect_or_fail`, `ON VIOLATION FAIL`) in pipeline code. Databricks documents no setting to hide the row. A unit test refuses them.
+- **Other expectations only count.** In the quality gate they look at the names of the broken rules, not at source values.
+- **Conversions use `try_cast` or `try_to_timestamp`**, because the message of a failing cast contains the value.
+- **A data test searches the event log** for business keys and customer fields after a load.
+- The erasure job does the same search before it closes a request. A hit is handled as an incident. The last resort is to remove and rebuild the pipeline, because bronze can be rebuilt from the landing files. Whether the old event log then disappears with it must be tested first.
+- By default only the pipeline's owner can read the event log. It is not published or shared.
 
 ## Consequences
 
@@ -146,4 +164,6 @@ If versioning or soft delete is on, a lifecycle rule must remove old versions wi
 - [Prepare your data for GDPR compliance](https://docs.databricks.com/aws/en/security/privacy/gdpr-delta)
 - [Delta table streaming reads and writes](https://docs.databricks.com/aws/en/structured-streaming/delta-lake)
 - [Use Unity Catalog with pipelines](https://docs.databricks.com/aws/en/ldp/unity-catalog)
+- [Pipeline event log](https://docs.databricks.com/aws/en/ldp/monitor-event-logs)
+- [System table for pipeline events](https://docs.databricks.com/aws/en/admin/system-tables/pipeline-events)
 - [REORG TABLE](https://docs.databricks.com/aws/en/sql/language-manual/delta-reorg-table)
