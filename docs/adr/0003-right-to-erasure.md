@@ -45,7 +45,7 @@ A table `governance.erasure_log` holds one row per request and key: entity, kind
 
 - The secret lives in a secret scope, one per environment, never in code.
 - The hashes are still personal data in the legal sense, because whoever has the secret can test a known ID. The log is therefore restricted as well.
-- **The secret cannot simply be replaced**, because the plain IDs are gone and the hashes cannot be recalculated. A new secret gets a new key version, and the old one stays as long as its rows do. If a secret is lost, those rows no longer block anything.
+- **The secret cannot simply be replaced**, because the plain IDs are gone and the hashes cannot be recalculated. A new secret gets a new key version and is used for new entries only. **Old secret versions must be kept as long as their log entries need to block people**, which is as long as landing files or late rows could bring those people back. Silver checks each ID against every version still in use. If an old version is deleted or lost too early, its entries silently stop blocking.
 - Databricks refuses to store a value made with `secret()` through SQL `INSERT`, so the job calculates the hashes in Python. Reading and deleting can use `hmac()` in SQL.
 
 **Restricted access.** Only the identity that runs the pipeline and the erasure job can read the `governance` schema and the secret scope. Privileges are inherited downwards in Unity Catalog, so nobody may get `SELECT` on the whole catalog; access is granted per schema.
@@ -113,14 +113,14 @@ Deleted rows remain in old files, and in time travel, until VACUUM removes those
 
 ## Test results
 
-Tested in dev on 2026-12-26 with small tables and fictional people ([experiments/erasure](../../experiments/erasure)). This ADR stays Proposed until the open points are settled.
+Tested in dev on 2026-12-26 with small tables and fictional people ([experiments/erasure](../../experiments/erasure)). This ADR stays Proposed until the 7-day VACUUM check has passed.
 
 | Question | Result |
 |---|---|
 | 1. Do direct deletes work on AUTO CDC targets, including those filled **from snapshot**? | **Yes**, for SCD1 and SCD2. The next runs succeeded and did not restore the person, as long as the source no longer had them |
 | 2. Do hidden markers keep more than the key? | **Could not be seen, but does not matter:** `DELETE` also removes the hidden marker. That is why late rows need the filter (section 5) |
 | 3. Can VACUUM be run by hand on a pipeline's streaming table? | **Yes**, it is accepted. **Open:** whether the old data is really gone can only be checked after 7 days, from 2027-01-02 |
-| 4. Does overwriting a file in a managed volume leave an old version in storage? | **Open.** It cannot be seen from the workspace, and the [documentation](https://docs.databricks.com/aws/en/data-governance/unity-catalog/object-storage-lifecycle) only describes dropping a whole volume |
+| 4. Does overwriting a file in a managed volume leave an old version in storage? | **Accepted as a known limit of Free Edition.** It cannot be seen from the workspace, and the [documentation](https://docs.databricks.com/aws/en/data-governance/unity-catalog/object-storage-lifecycle) only describes dropping a whole volume |
 
 Also confirmed:
 
@@ -129,7 +129,16 @@ Also confirmed:
 - After a landing file was rewritten under the same name, a normal run did not read it again, and a full refresh loaded only the cleaned version.
 - `skipChangeCommits` kept the stream running after rows were deleted from its source.
 
-For question 4 we can ask Databricks, or accept it as a known limit of Free Edition. With customer-managed storage, the bucket's versioning settings would decide.
+### What to check on real storage
+
+On Free Edition the files are in Databricks default storage, which we cannot inspect. With customer-managed storage, the cloud settings can keep a rewritten or deleted file long after we removed it. Check these for the buckets behind the landing volume and the tables:
+
+- **Bucket versioning:** does an overwritten or deleted file stay as an older version?
+- **Soft delete:** can deleted files be restored, and for how long?
+- **Lifecycle rules:** do they permanently remove older versions, and within the promised period?
+- **Copies:** do replication, backups or retention locks keep the file elsewhere, or prevent its removal?
+
+If versioning or soft delete is on, a lifecycle rule must remove old versions within the period promised for erasures, and that period must be added to the 7 days of VACUUM.
 
 ## References
 
