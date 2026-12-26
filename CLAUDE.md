@@ -45,7 +45,7 @@ Streaming vs batch: bronze and silver CDC are streaming tables (triggered), the 
 ## Engineering principles
 - **Metadata-driven**: adding a domain or entity is a config change, not new code. Tables are generated in a loop from config.
 - **Nothing hard-coded**: catalog, schema and volume paths come from bundle variables per target (dev/prod = separate catalogs). No secrets in code; use a secret scope / GitHub secrets.
-- Config files: `config/domains.yml`, `config/quality_rules.yml`, `config/code_mappings.yml`, `config/governance.yml`
+- Config files: `config/domains.yml`, `config/quality_rules.yml`, `config/code_mappings.yml`, `config/silver.yml`, `config/governance.yml`
 - Python: virtual environment, `ruff`, `pytest`, pre-commit hooks, type hints, small pure functions in `src/common/` so they can be unit-tested locally.
 - Data tests: one current row per key in SCD2, no overlapping validity dates, no orphan facts, totals reconcile with source.
 - Idempotent reruns and backfills.

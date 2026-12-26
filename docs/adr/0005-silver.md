@@ -1,0 +1,68 @@
+# ADR 0005: Silver with typed tables and history
+
+- **Status:** Accepted, not built yet
+- **Date:** 2026-12-26
+
+## Context
+
+Silver turns the checked rows of twelve source tables into typed tables with standard names and codes. It must handle two kinds of feeds, late rows, duplicates, two amount formats and erasures. Gold needs both the current state and the history.
+
+## Decision
+
+### 1. Two tables per entity and domain, filled from config
+
+| Table | Content | Filled by |
+|---|---|---|
+| `silver.<entity>_<domain>` | Current state (SCD1) | AUTO CDC |
+| `silver.<entity>_<domain>_history` | Every version (SCD2) | AUTO CDC |
+| `silver.claim_events` | One row per event, all entities | AUTO CDC on `event_id` (SCD1), which removes duplicates |
+
+Entities stay in separate tables, so that access can be granted per entity (ADR 0001). Columns, types and renamed fields are in `config/silver.yml`, codes in `config/code_mappings.yml`.
+
+We considered one SCD2 table per domain and a view for the current rows. That is half the number of tables, but every reader of the current state would then scan the history.
+
+### 2. AUTO CDC per feed
+
+| | Syariah and General (CDC) | Life (snapshots) |
+|---|---|---|
+| Method | `create_auto_cdc_flow` in Python | SQL with a version query ([ADR 0004](0004-quarantine-and-snapshots.md)) |
+| Order | `sequence_ts` | Delivery date |
+| Deletes | `operation = 'D'` | Key missing from the completed snapshot |
+| Start of a version | Time of the change | Day of the snapshot |
+
+- **The Life SQL is generated from config and committed**, because the version query exists only in SQL and SQL cannot loop over config. A unit test checks that the file is up to date.
+- **Deleted keys are remembered for 7 days.** Our rows arrive up to 3 days late, and the default is 2 days.
+
+### 3. Values that do not fit
+
+- Types are converted with `try_cast`. A value that does not fit becomes null, and an expectation counts it.
+- Amounts accept both formats: `1500000` and `"1.500.000"`.
+- An unknown gender or product becomes null and is counted. An unknown status never reaches silver, because the gate rejects it.
+
+### 4. History only for real changes
+
+A change in only `loyalty_tier` or `updated_at` updates the current version and adds no new one. Otherwise all Life customers would get a new version on the day `loyalty_tier` first arrives. The trade-off is that silver does not show when a customer moved to another tier.
+
+### 5. Erased people never enter silver
+
+Every flow leaves out the keys in `governance.erasure_log` with a left anti join on the keyed hash ([ADR 0003](0003-right-to-erasure.md)), from the first version on.
+
+## Consequences
+
+- 25 tables in one pipeline. We start with one table per feed type, to measure run time and quota.
+- The history of Life starts at a date and that of the other entities at a timestamp. Gold makes them the same.
+- A rejected last change leaves a record out of date until it is released from quarantine (ADR 0004).
+- Silver cannot run without the erasure log and its secret.
+
+## To test while building
+
+1. Are exact duplicates with the same sequence removed? The documentation does not say. Bronze has 346 such CDC rows.
+2. Does a column without history really keep the version count the same, for both methods?
+3. Does a late row stay out after a delete?
+4. Does Life wait at a refused day in the real pipeline, and continue after the repair?
+5. Does the final state equal the generator's clean data, except where a rejected row explains the difference?
+
+## References
+
+- [create_auto_cdc_flow](https://docs.databricks.com/aws/en/ldp/developer/ldp-python-ref-apply-changes)
+- [AUTO CDC in SQL](https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-syntax-ddl-create-streaming-table-auto-cdc)

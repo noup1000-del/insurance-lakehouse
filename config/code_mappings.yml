@@ -2,7 +2,8 @@
 # gate quarantines a status that is not listed here.
 #
 # Place in the flow: quality gate (is the code known?) and silver (what does it mean?).
-# How to read it: status -> entity -> domain -> source code: standard code. After silver, all three
+# How to read it: status -> entity -> domain -> source code: standard code (gender and product have no
+# domain level). After silver, all three
 # entities use the same words, so that gold can combine them.
 # The codes of General are in quotes because YAML would otherwise read them as numbers.
 #
@@ -27,3 +28,14 @@ status:
 
 # Claim events use the same types for every entity
 claim_event_types: [CLAIM_REPORTED, CLAIM_REVIEW_STARTED, CLAIM_APPROVED, CLAIM_REJECTED, CLAIM_PAID]
+
+# For silver only: a code that is missing here becomes null and is counted, but does not reject the row.
+# These belong to one domain each: gender to customers, product to policies.
+gender:
+  life: {F: F, M: M}
+  syariah: {P: F, L: M}   # perempuan, laki-laki
+  general: {"2": F, "1": M}
+product:
+  life: {TL: term_life, HL: health, UL: unit_linked}
+  syariah: {KELUARGA: family_takaful, KESEHATAN: health_takaful}
+  general: {"10": motor, "20": property, "30": travel}
