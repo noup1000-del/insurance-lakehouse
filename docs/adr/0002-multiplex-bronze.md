@@ -58,8 +58,10 @@ The pipeline runs in triggered mode: each run loads the files that arrived since
 We write our own small config-driven code instead, because:
 
 - Databricks provides it for exploration only, without formal support or SLAs.
-- Its [project page](https://github.com/databrickslabs/dlt-meta) mentions neither `VARIANT` payloads nor several sources sharing one multiplex table, the two choices this bronze layer rests on. We did not test whether it can be made to work.
-- The purpose of this project is to learn and show how declarative pipelines work, which a framework would hide.
+- Its [project page](https://github.com/databrickslabs/sdp-meta) mentions neither `VARIANT` payloads nor several sources sharing one multiplex table, the two choices this bronze layer rests on. We did not test whether it can be made to work.
+- Its quarantine does not fit CDC, which silver needs. Combining `expect_or_quarantine` with multi-source CDC flows is [rejected](https://github.com/databrickslabs/sdp-meta/blob/main/docs/docs/guides/multi-source-cdc.md). With a single CDC source it is accepted, but as we read the v0.1.1 code, failing rows are copied to quarantine and still reach the CDC target. We did not run this.
+- It needs an extra onboarding job, which writes the configuration to Delta tables and must run again after every configuration change. That costs compute quota on Free Edition, and our pipeline reads its YAML files directly.
+- The purpose of this project is to lear and show how declarative pipelines work, which a framework would hide.
 
 The trade-off is that we build and maintain quarantine and CDC logic that SDP-META already has. It is worth reconsidering for a team that onboards many similar sources with one table per source.
 
