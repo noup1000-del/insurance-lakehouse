@@ -7,3 +7,5 @@ __pycache__/
 .databrickscfg
 # Generated source files belong in the landing volume, not in Git
 /generator/output/
+# Personal context for Claude Code
+CLAUDE.local.md
