@@ -1,0 +1,47 @@
+# Settings for the synthetic source data. All people and policies are fictional.
+# Rates are probabilities per record per day unless stated otherwise.
+
+seed: 20260101
+start_date: 2026-01-01   # day 1: the initial load
+days: 30
+
+population:
+  customers: 2000             # per entity, on day 1
+  second_policy_share: 0.3    # share of initial customers with two policies
+  policy_history_days: 1000   # how far back initial policies can start
+  payment_history_days: 90    # how far back initial payments go
+  open_claim_share: 0.03      # share of initial policies with an open claim
+
+daily:
+  new_customers: 5            # count per day, each with one policy
+  new_policies: 3             # count per day, for existing customers
+  customer_update_rate: 0.01
+  customer_delete_rate: 0.0005
+  policy_cancel_rate: 0.0005
+  claim_rate: 0.002           # per active policy
+  claim_progress_rate: 0.25   # chance that an open claim moves one step
+  claim_reject_rate: 0.15     # per decision, not per day
+
+payments:
+  max_delay_days: 14          # days between due date and payment
+  overdue_after_days: 10
+  lapse_after_days: 21        # an unpaid policy lapses after this
+  default_rate: 0.02          # share of payments that are never made
+
+# Amounts are in whole rupiah. annual_rate is the yearly price as a share of
+# the sum insured; single payments are charged pro rata for the term.
+entities:
+  life:
+    products:
+      - {code: term_life, term_days: [1825, 7300], payment_frequency: monthly, sum_insured: [100000000, 2000000000], annual_rate: 0.004, loss_codes: [I21, C34, I63], attributes: []}
+      - {code: health, term_days: [365, 365], payment_frequency: monthly, sum_insured: [50000000, 500000000], annual_rate: 0.03, loss_codes: [A90, K35, J18, E11], attributes: []}
+      - {code: unit_linked, term_days: [3650, 7300], payment_frequency: monthly, sum_insured: [100000000, 1000000000], annual_rate: 0.02, loss_codes: [I21, C50], attributes: [fund_code]}
+  syariah:
+    products:
+      - {code: family_takaful, term_days: [1825, 7300], payment_frequency: monthly, sum_insured: [50000000, 1000000000], annual_rate: 0.004, loss_codes: [I21, C34, I63], attributes: [tabarru_flag]}
+      - {code: health_takaful, term_days: [365, 365], payment_frequency: monthly, sum_insured: [50000000, 300000000], annual_rate: 0.03, loss_codes: [A90, K35, J18], attributes: [tabarru_flag]}
+  general:
+    products:
+      - {code: motor, term_days: [365, 365], payment_frequency: monthly, sum_insured: [15000000, 600000000], annual_rate: 0.03, loss_codes: [COLLISION, THEFT, FLOOD], attributes: [vehicle_plate]}
+      - {code: property, term_days: [365, 365], payment_frequency: single, sum_insured: [200000000, 5000000000], annual_rate: 0.002, loss_codes: [FIRE, FLOOD, EARTHQUAKE], attributes: [property_address]}
+      - {code: travel, term_days: [5, 30], payment_frequency: single, sum_insured: [50000000, 500000000], annual_rate: 0.02, loss_codes: [MEDICAL, LUGGAGE, CANCELLATION], attributes: []}
