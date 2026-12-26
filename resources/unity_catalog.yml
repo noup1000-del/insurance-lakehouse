@@ -1,0 +1,32 @@
+# Schemas and landing volume (ADR 0001). The catalogs are created by hand, outside the bundle.
+resources:
+  schemas:
+    landing:
+      name: ${var.landing_schema}
+      catalog_name: ${var.catalog}
+      comment: Raw source files, exactly as received
+    bronze:
+      name: ${var.bronze_schema}
+      catalog_name: ${var.catalog}
+      comment: Raw events from all entities in one multiplex table
+    silver:
+      name: ${var.silver_schema}
+      catalog_name: ${var.catalog}
+      comment: Typed, deduplicated and historised tables per entity and domain
+    quarantine:
+      name: ${var.quarantine_schema}
+      catalog_name: ${var.catalog}
+      comment: Rejected rows with the reason. Can contain unmasked personal data
+    gold:
+      name: ${var.gold_schema}
+      catalog_name: ${var.catalog}
+      comment: Star schema and KPIs, consolidated across entities
+
+  volumes:
+    landing_files:
+      name: ${var.landing_volume}
+      catalog_name: ${var.catalog}
+      # A reference to the schema resource, so that the schema is created first
+      schema_name: ${resources.schemas.landing.name}
+      volume_type: MANAGED
+      comment: Source files under entity/domain/ingest_date=yyyy-mm-dd

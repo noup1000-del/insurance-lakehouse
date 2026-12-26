@@ -48,3 +48,13 @@ targets:
       user_name: ${workspace.current_user.userName}
     variables:
       catalog: insurance_prod
+    resources:
+      # Refuse any deploy or destroy that would delete production data
+      schemas:
+        landing: {lifecycle: {prevent_destroy: true}}
+        bronze: {lifecycle: {prevent_destroy: true}}
+        silver: {lifecycle: {prevent_destroy: true}}
+        quarantine: {lifecycle: {prevent_destroy: true}}
+        gold: {lifecycle: {prevent_destroy: true}}
+      volumes:
+        landing_files: {lifecycle: {prevent_destroy: true}}
