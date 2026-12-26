@@ -14,6 +14,7 @@ class Customer:
     email: str
     phone: str
     city: str
+    status: str  # ACTIVE, INACTIVE
     updated_at: datetime
 
 
@@ -72,9 +73,19 @@ class Change:
 
 
 @dataclass(frozen=True)
+class ErasureRequest:
+    """A customer's request to be forgotten. Holds no personal data beyond the key."""
+
+    id: str
+    customer_id: str
+    requested_at: datetime
+
+
+@dataclass(frozen=True)
 class Day:
     """One day in one entity: what changed, and the full state at the end of the day."""
 
     date: date
     changes: list[Change]
     tables: Tables
+    erasures: list[ErasureRequest]

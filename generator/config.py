@@ -38,7 +38,7 @@ class Daily(_Checked):
     new_customers: int
     new_policies: int
     customer_update_rate: float
-    customer_delete_rate: float
+    customer_inactive_rate: float
     policy_cancel_rate: float
     claim_rate: float
     claim_progress_rate: float
@@ -88,12 +88,15 @@ class GeneratorConfig:
     days: int
     population: Population
     daily: Daily
+    erasure_every_days: int
     payments: PaymentRules
     entities: dict[str, tuple[Product, ...]]
 
     def __post_init__(self) -> None:
         if self.days < 1:
             raise ValueError("days must be at least 1")
+        if self.erasure_every_days < 1:
+            raise ValueError("erasure_every_days must be at least 1")
         for entity, products in self.entities.items():
             if not products:
                 raise ValueError(f"{entity}: needs at least one product")

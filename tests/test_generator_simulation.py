@@ -13,7 +13,7 @@ CONFIG = replace(
     days=45,
     population=replace(BASE.population, customers=150),
     daily=replace(
-        BASE.daily, customer_delete_rate=0.003, policy_cancel_rate=0.003, claim_rate=0.01
+        BASE.daily, customer_inactive_rate=0.003, policy_cancel_rate=0.003, claim_rate=0.01
     ),
     payments=replace(BASE.payments, default_rate=0.2),
 )
@@ -67,6 +67,26 @@ def test_there_are_no_orphans(days):
         assert all(p.customer_id in t["customers"] for p in t["policies"].values())
         for domain in ("claims", "payments"):
             assert all(r.policy_id in t["policies"] for r in t[domain].values())
+
+
+def test_hard_deletes_only_come_from_erasure_requests(days):
+    assert sum(len(day.erasures) for day in days) == CONFIG.days // CONFIG.erasure_every_days
+    for before, after in zip(days, days[1:], strict=False):
+        deleted = [c.record for c in after.changes if c.op == "D"]
+        erased = {e.customer_id for e in after.erasures}
+        assert {r.id for r in deleted if hasattr(r, "national_id")} == erased
+        policies = before.tables["policies"]
+        for record in deleted:
+            if hasattr(record, "policy_id"):
+                record = policies[record.policy_id]
+            assert getattr(record, "customer_id", record.id) in erased
+
+
+def test_inactive_customers_have_no_active_policies(days):
+    inactive = {c.id for c in days[-1].tables["customers"].values() if c.status == "INACTIVE"}
+    assert inactive
+    for policy in days[-1].tables["policies"].values():
+        assert not (policy.customer_id in inactive and policy.status == "ACTIVE")
 
 
 def test_every_kind_of_change_and_status_occurs(entity, days):

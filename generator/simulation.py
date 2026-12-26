@@ -6,7 +6,17 @@ from datetime import UTC, date, datetime, time, timedelta
 from random import Random
 
 from generator.config import GeneratorConfig, Product
-from generator.model import Change, Claim, Customer, Day, Payment, Policy, Record, Tables
+from generator.model import (
+    Change,
+    Claim,
+    Customer,
+    Day,
+    ErasureRequest,
+    Payment,
+    Policy,
+    Record,
+    Tables,
+)
 
 DOMAINS = {Customer: "customers", Policy: "policies", Claim: "claims", Payment: "payments"}
 
@@ -61,6 +71,7 @@ class Simulator:
         self._counters = dict.fromkeys(self.tables, 0)
         self._pay_on: dict[str, date | None] = {}  # None: this payment is never made
         self._pending: list[tuple[str, Record]] = []
+        self._erasures: list[ErasureRequest] = []
         self._start_day(config.start_date)
 
     def run(self) -> Iterator[Day]:
@@ -93,7 +104,9 @@ class Simulator:
             if change.op == "D":
                 self.tables[change.domain].pop(change.record.id, None)
         self._pending = []
-        return Day(self.day, changes, {domain: dict(t) for domain, t in self.tables.items()})
+        tables = {domain: dict(t) for domain, t in self.tables.items()}
+        erasures = [e for e in self._erasures if e.requested_at == self.midnight]
+        return Day(self.day, changes, tables, erasures)
 
     # Writing records
 
@@ -113,6 +126,9 @@ class Simulator:
     def _rows(self, domain: str) -> list:
         """A copy, so that rows can be changed while looping."""
         return list(self.tables[domain].values())
+
+    def _active_customers(self) -> list[Customer]:
+        return [c for c in self._rows("customers") if c.status == "ACTIVE"]
 
     def _active_policies(self) -> list[Policy]:
         return [p for p in self._rows("policies") if p.status == "ACTIVE"]
@@ -145,8 +161,11 @@ class Simulator:
         self._report_claims()
         self._update_customers()
         self._cancel_policies()
-        # Before adding customers, so that no one is created and deleted on the same day.
-        self._delete_customers()
+        self._deactivate_customers()
+        # Before adding customers, so that no one is created and erased on the same day.
+        day_number = (self.day - self.config.start_date).days + 1
+        if day_number % self.config.erasure_every_days == 0:
+            self._erase_customer()
         for _ in range(self.config.daily.new_customers):
             self._sell_policy(self._add_customer())
         for customer in self._sample_customers(self.config.daily.new_policies):
@@ -203,7 +222,7 @@ class Simulator:
                 self._add_claim(policy)
 
     def _update_customers(self) -> None:
-        for customer in self._rows("customers"):
+        for customer in self._active_customers():
             if self.rng.random() >= self.config.daily.customer_update_rate:
                 continue
             field = self.rng.choice(("phone", "city"))
@@ -219,18 +238,28 @@ class Simulator:
             if self.rng.random() < self.config.daily.policy_cancel_rate:
                 self._write("U", replace(policy, status="CANCELLED"))
 
-    def _delete_customers(self) -> None:
-        """Delete some customers with everything they own, children first."""
-        rate = self.config.daily.customer_delete_rate
-        customers = [c for c in self._rows("customers") if self.rng.random() < rate]
-        customer_ids = {c.id for c in customers}
-        policies = [p for p in self._rows("policies") if p.customer_id in customer_ids]
+    def _deactivate_customers(self) -> None:
+        for customer in self._active_customers():
+            if self.rng.random() >= self.config.daily.customer_inactive_rate:
+                continue
+            for policy in self._active_policies():
+                if policy.customer_id == customer.id:
+                    self._write("U", replace(policy, status="CANCELLED"))
+            self._write("U", replace(customer, status="INACTIVE"))
+
+    def _erase_customer(self) -> None:
+        """Hard delete one customer with everything they own, children first."""
+        customer = self.rng.choice(self._rows("customers"))
+        self._erasures.append(
+            ErasureRequest(f"ER{len(self._erasures) + 1:07d}", customer.id, self.midnight)
+        )
+        policies = [p for p in self._rows("policies") if p.customer_id == customer.id]
         policy_ids = {p.id for p in policies}
         for domain in ("payments", "claims"):
             for record in self._rows(domain):
                 if record.policy_id in policy_ids:
                     self._write("D", record)
-        for record in (*policies, *customers):
+        for record in (*policies, customer):
             self._write("D", record)
 
     # Creating records
@@ -239,7 +268,7 @@ class Simulator:
         return f"+62 899-0000-{self.rng.randrange(10_000):04d}"
 
     def _sample_customers(self, count: int) -> list[Customer]:
-        customers = self._rows("customers")
+        customers = self._active_customers()
         return self.rng.sample(customers, min(count, len(customers)))
 
     def _add_customer(self) -> Customer:
@@ -257,6 +286,7 @@ class Simulator:
             email=f"{first}.{last}.{customer_id}@example.com".lower(),
             phone=self._phone(),
             city=rng.choice(CITIES),
+            status="ACTIVE",
             updated_at=self.midnight,
         )
         self._write("I", customer)

@@ -16,11 +16,15 @@ daily:
   new_customers: 5            # count per day, each with one policy
   new_policies: 3             # count per day, for existing customers
   customer_update_rate: 0.01
-  customer_delete_rate: 0.0005
+  customer_inactive_rate: 0.0005  # also cancels the customer's active policies
   policy_cancel_rate: 0.0005
   claim_rate: 0.002           # per active policy
   claim_progress_rate: 0.25   # chance that an open claim moves one step
   claim_reject_rate: 0.15     # per decision, not per day
+
+# Hard deletes happen only here: one customer per entity is erased, with all
+# their records, every N days. Everything else ends with a status change.
+erasure_every_days: 8
 
 payments:
   max_delay_days: 14          # days between due date and payment
