@@ -45,6 +45,9 @@ variables:
   governance_schema:
     description: Schema for restricted control tables, such as the erasure log
     default: governance
+  secret_scope:
+    description: Secret scope with the key for the hashes in the erasure log (ADR 0003)
+    default: insurance-${bundle.target}   # one per environment, so dev can never match prod hashes
   landing_volume:
     description: Volume that receives the raw source files
     default: files
