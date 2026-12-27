@@ -13,7 +13,7 @@ Contents, in order:
 
 The records are frozen: an update creates a new record, so earlier days keep their old values.
 
-Exam: Data Modelling (business keys, slowly changing data).
+Exam §9: dimensional models (business keys, slowly changing data).
 """
 
 from dataclasses import dataclass
@@ -99,7 +99,7 @@ class Change:
     `sequence_ts` is the moment of the change at the source. AUTO CDC later orders by this value and
     not by arrival, which is why out-of-order files do not corrupt silver.
 
-    Exam: Data Transformation, Cleansing, and Quality (change data capture, sequencing).
+    Exam §1: AUTO CDC (change data capture, sequencing).
     """
 
     domain: str

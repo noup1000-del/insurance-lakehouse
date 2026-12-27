@@ -17,7 +17,7 @@ At most one fault per row, so that the counts in the manifest are exact.
 | null_key, invalid_code, invalid_utf8, unknown_event | quality gate: quarantine |
 | new column, text amounts | bronze: schema evolution and VARIANT |
 
-Exam: Data Transformation, Cleansing, and Quality (quarantine, deduplication, late data).
+Exam §3: quarantine. Exam §1: AUTO CDC (duplicates, late data).
 """
 
 from collections import defaultdict
@@ -175,7 +175,7 @@ class FaultInjector:
     # Schema drift: whole files
 
     # Whole-file changes, as when a source system gets a new release.
-    # Exam: Data Ingestion & Acquisition (schema evolution).
+    # Exam §2: file ingestion (schema evolution).
     def _drift(self, file: SourceFile, day: date) -> SourceFile:
         day_number = (day - self.config.start_date).days + 1
 

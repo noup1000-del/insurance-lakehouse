@@ -3,7 +3,7 @@
 Place in the flow: checks bronze -> quality gate (ADR 0004), and the pipeline's event log (ADR
 0003). Needs the local manifest: python -m generator --output generator/output
 
-Exam: Data Transformation, Cleansing, and Quality (quarantine), Monitoring and Alerting (event log).
+Exam §3: quarantine. Exam §4: pipeline event log.
 """
 
 import json

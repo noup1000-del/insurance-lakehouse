@@ -12,7 +12,7 @@ Steps for every row:
 The functions take and return a DataFrame and never start a query, so the same code runs in a
 streaming flow and in a batch test.
 
-Exam: Data Ingestion & Acquisition (multiplex bronze, VARIANT, file metadata).
+Exam §3: VARIANT. Exam §2: file ingestion (multiplex bronze, file metadata).
 """
 
 from pyspark.sql import Column, DataFrame
@@ -28,7 +28,7 @@ PATH_PATTERN = r"/([^/]+)/([^/]+)/ingest_date=(\d{4}-\d{2}-\d{2})/"
 
 # The fixed schema of the bronze table. Every flow must deliver exactly these columns. The comments
 # become column comments in Unity Catalog, so they are visible in Catalog Explorer.
-# Exam: Data Governance (descriptions and metadata).
+# Exam §7: comments as metadata.
 RAW_EVENTS_SCHEMA = """
     entity STRING COMMENT 'Legal entity, from the landing path',
     event_type STRING COMMENT 'Source table or event feed, from the landing path',

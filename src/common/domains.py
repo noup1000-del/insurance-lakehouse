@@ -42,7 +42,7 @@ class SourceTable:
         does not exist gives null, not an error. That is why schema drift does not break the query,
         but also why a misspelled field name goes unnoticed.
 
-        Exam: Developing Code for Data Processing (querying semi-structured data).
+        Exam §3: VARIANT (querying semi-structured data).
         """
         return f"payload:{'data.' if self.feed == 'cdc' else ''}{field}::string"
 

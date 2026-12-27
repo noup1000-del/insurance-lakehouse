@@ -28,7 +28,7 @@ once more and so doubles the rows. Never rename a flow in this file.
 Gotcha: this file only defines tables and flows. Databricks runs it to build the
 graph, and may run it several times, so it must not have side effects.
 
-Exam: Data Ingestion & Acquisition (Auto Loader, schema evolution, append flows).
+Exam §1: Lakeflow Pipelines with Auto Loader. Exam §2: file ingestion (schema evolution).
 """
 
 from pathlib import Path
@@ -58,7 +58,7 @@ dp.create_streaming_table(
     # Liquid clustering keeps rows with the same values together, so that a query for one entity
     # or day can skip most files. Unlike partitioning, it does not create many small files when a
     # value has few rows, and the columns can be changed later. The limit is four columns.
-    # Exam: Cost & Performance Optimisation (liquid clustering, data skipping).
+    # Exam §5: Liquid Clustering, data skipping.
     cluster_by=["entity", "event_type", "ingest_date"],
 )
 

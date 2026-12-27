@@ -3,8 +3,7 @@
 # Place in the flow: landing -> bronze -> quality gate, and later silver and gold. This file says how
 # the pipeline runs; the tables themselves are in src/. See ADR 0002.
 #
-# Exam: Debugging and Deploying (bundle resources), Developing Code (Lakeflow Spark Declarative
-# Pipelines).
+# Exam §8: bundle resources. Exam §1: Lakeflow Pipelines.
 resources:
   pipelines:
     # One pipeline for all layers: Free Edition allows one active pipeline per type (ADR 0002)
@@ -20,7 +19,7 @@ resources:
       # Databricks chooses and scales the compute. Free Edition has no other option.
       serverless: true
       # Triggered: load what is new, then stop. `true` would keep running and use quota all day.
-      # Exam: Cost & Performance Optimisation (triggered versus continuous).
+      # Exam §5: cost (triggered versus continuous).
       continuous: false
       # The folder that is added to the Python path, so that `from common...` works in every file.
       root_path: ../src   # makes src/common importable

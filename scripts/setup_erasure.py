@@ -18,7 +18,7 @@ holds hashes made with it, so a new value would silently stop blocking everyone 
 Why not in the bundle: the bundle could create the scope, but a random value for the key does not
 belong in a file that is deployed from Git.
 
-Exam: Ensuring Data Security and Compliance (secret scopes, right to erasure).
+Exam §6: right to erasure, pseudonymization (keyed hashes, secret scopes).
 """
 
 import argparse

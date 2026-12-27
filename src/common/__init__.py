@@ -9,5 +9,5 @@ can import it as `common` because resources/pipelines.yml sets `root_path: ../sr
 - reconciliation.py  compares row counts between layers, for the data tests.
 
 The functions are small and take plain values, so most of them are tested without a cluster.
-Exam: Developing Code for Data Processing (modular, testable code).
+Exam §1: modular project structure, testable code.
 """

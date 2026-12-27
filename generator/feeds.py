@@ -16,8 +16,7 @@ The feed types, and what each one asks of the pipeline:
 - events (claim events, nested JSON): each status change of a claim, in small files over the day.
 - erasure: one row per customer who asked to be forgotten (ADR 0003).
 
-Exam: Data Ingestion & Acquisition (file formats, Auto Loader), Data Transformation (CDC versus
-snapshots).
+Exam §2: file formats, CDC feeds versus snapshots.
 """
 
 import csv

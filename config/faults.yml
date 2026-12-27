@@ -29,7 +29,7 @@ invalid_code: "??"
 unknown_event_type: CLAIM_TELEPATHY
 
 # Schema drift: the source changes its format without telling us.
-# Exam: Data Ingestion & Acquisition (schema evolution).
+# Exam §2: file ingestion (schema evolution).
 drift:
   # Auto Loader stops the flow once and restarts it with the new column.
   new_columns:

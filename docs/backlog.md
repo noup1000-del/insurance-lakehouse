@@ -9,6 +9,15 @@ Decisions and work that are planned but not started.
 - **Release from quarantine:** send rows through the gate again after the cause is fixed ([ADR 0004](adr/0004-quarantine-and-snapshots.md)).
 - **Missing delivery:** notice it when a snapshot does not arrive at all. The gate only compares days that did arrive.
 
+## Agreed for the exam objectives
+
+All planned objectives are in the [exam coverage](exam-coverage.md). Agreed on how to build these:
+
+- **Change Data Feed:** gold keeps reading silver through materialized views. Only a separate table with claim status changes uses the feed. This needs a change to [ADR 0003](adr/0003-right-to-erasure.md), and the erasure job must clean that table too.
+- **ABAC masks:** exempt the identity that runs the pipeline. Otherwise gold [stores the masked values for good](https://docs.databricks.com/aws/en/data-governance/unity-catalog/abac/requirements).
+- **`ai_query`:** the generator must first add a claim description. Test it inside the pipeline before that.
+- **For Each:** loops over the checks per entity, not over pipelines, because Free Edition allows one active pipeline.
+
 ## Known and accepted
 
 - **Amount 0 stays a number:** after day 15, General sends amounts as text, but the generator leaves an approved amount of 0 as a number (`generator/faults.py`). Silver accepts both formats, so this is not fixed.

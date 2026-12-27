@@ -33,7 +33,7 @@ def bundle_vars(request) -> dict[str, str]:
 def spark():
     # Databricks Connect sends the Spark plan to serverless compute and returns only the result.
     # Imported here, so that the unit tests do not need it.
-    # Exam: Developing Code for Data Processing (Databricks Connect).
+    # Exam §1: integration tests (Databricks Connect).
     from databricks.connect import DatabricksSession
 
     # On Databricks compute these point at the local session, and Connect cannot use them.

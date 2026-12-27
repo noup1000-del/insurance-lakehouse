@@ -18,7 +18,7 @@ Without --output, only prints a preview and writes no files. With it, source fil
 # Gotcha: only landing/ is uploaded to the Unity Catalog volume. The manifest is the answer
 # sheet for the data tests, so it must stay outside the folder that Auto Loader reads.
 #
-# Exam: Data Ingestion & Acquisition (landing zone, file formats). See ADR 0002 and ADR 0004.
+# Exam §2: file formats in a landing zone. See ADR 0002 and ADR 0004.
 import argparse
 import json
 from collections import Counter

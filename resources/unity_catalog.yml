@@ -6,7 +6,7 @@
 # The order in the file does not matter. The bundle creates a resource first when another one refers
 # to it with ${resources...}.
 #
-# Exam: Data Governance (Unity Catalog hierarchy, inherited privileges, managed volumes).
+# Exam §7: Unity Catalog hierarchy, inherited privileges, comments.
 resources:
   schemas:
     landing:

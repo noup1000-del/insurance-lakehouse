@@ -10,7 +10,7 @@ What it defines:
 
 run_experiment.py fills the source tables step by step. The results are in ADR 0003.
 
-Exam: Ensuring Data Security and Compliance (right to erasure), Data Transformation (AUTO CDC).
+Exam §6: right to erasure. Exam §1: AUTO CDC.
 """
 
 from pyspark import pipelines as dp

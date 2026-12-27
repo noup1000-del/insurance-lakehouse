@@ -114,7 +114,7 @@ def seed2() -> None:
 # the data from storage. DELETE only marks rows (deletion vectors); REORG ... APPLY (PURGE) rewrites
 # the files without them; VACUUM removes the old files once they are older than the retention of 7
 # days.
-# Exam: Ensuring Data Security and Compliance (REORG PURGE, VACUUM, time travel).
+# Exam §6: data purging (REORG PURGE, VACUUM, time travel).
 def erase() -> None:
     put_file("p1.json", '{"id":1,"name":"Alice"}\n')
     tables = ("snapshots", "cdc_events", "raw_files", *TARGETS)

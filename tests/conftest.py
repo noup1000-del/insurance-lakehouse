@@ -7,7 +7,7 @@ tests/data check the deployed tables: landing -> bronze -> quality gate.
     pytest -m data --target dev          the data tests against dev
     ... --from-date and --to-date        only the days that were loaded so far
 
-Exam: Debugging and Deploying (unit tests and integration tests).
+Exam §1: unit tests and integration tests.
 """
 
 import pytest

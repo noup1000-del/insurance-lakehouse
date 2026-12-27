@@ -7,7 +7,7 @@ Steps:
 2. Count the rows per file in bronze.
 3. Compare per file.
 
-Exam: Data Transformation, Cleansing, and Quality (reconciliation).
+Exam §1: integration tests (reconciliation).
 """
 
 import pytest

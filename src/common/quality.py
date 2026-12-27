@@ -13,7 +13,7 @@ Steps:
 Why SQL text and not a Python UDF: Spark can optimise SQL expressions, and they run without moving
 rows to Python.
 
-Exam: Data Transformation, Cleansing, and Quality (expectations, quarantine).
+Exam §3: expectations and quarantine.
 """
 
 from dataclasses import dataclass
@@ -196,7 +196,7 @@ def snapshot_days_sql(events: str, tables: list[SourceTable], config: QualityCon
     2. `compared` adds the count of the day before, with the window function lag().
     3. The last step decides. The first day is always accepted.
 
-    Exam: Developing Code for Data Processing (window functions).
+    Exam §3: window functions.
     """
     snapshots = [table for table in tables if table.feed == "snapshot"]
     # The key has another name in each table, so CASE picks the right one.

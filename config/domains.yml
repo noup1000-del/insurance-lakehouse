@@ -5,7 +5,7 @@
 # Gotcha: entity and domain are also the folder names in landing and part of the flow names. Changing
 # one of them makes a new flow, which reads all files of that folder again.
 #
-# Exam: Developing Code for Data Processing (metadata-driven pipelines).
+# Exam §1: modular project structure (metadata-driven pipelines).
 #
 #   feed: snapshot = every row, every day, as CSV
 #         cdc      = changes only, as JSON Lines

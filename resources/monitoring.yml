@@ -8,8 +8,7 @@
 # 2. Task `check_waiting_snapshots` runs the query of the alert and sends an email if it finds
 #    something.
 #
-# Exam: Monitoring and Alerting (SQL alerts), Debugging and Deploying (Lakeflow Jobs, task
-# dependencies).
+# Exam §4: alerts. Exam §1: Lakeflow Jobs (task dependencies).
 #
 # A refused Life snapshot makes silver wait, but the pipeline run still ends as completed.
 # This job runs the pipeline and then checks for waiting days, so that waiting is never silent.

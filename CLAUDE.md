@@ -11,7 +11,9 @@ Personal context is in `CLAUDE.local.md`, which is not in Git.
 - Work in small steps: one component at a time, each runnable and committed separately.
 - Keep the design docs current and short: update them in the same change as the design, and link to ADRs instead of repeating them.
 - When there is a real design choice, write it up as a decision record in `docs/adr/` (context, options, choice, trade-off).
-- If you're unsure about a current Databricks API or feature, say so and check the official Databricks docs instead of guessing. APIs change fast (e.g. DLT → Lakeflow Spark Declarative Pipelines, `apply_changes` → AUTO CDC).
+- If you're unsure about a current Databricks API or feature, say so and check the official Databricks docs instead of guessing. APIs change fast (e.g. DLT → Lakeflow Pipelines, `apply_changes` → AUTO CDC, Asset Bundles → Declarative Automation Bundles, Delta Sharing → OpenSharing). Use the current names.
+- Before any Databricks work, load the matching databricks-* skill (pipelines, dabs, jobs, unity-catalog, etc.), and still check the current docs for exact behaviour.
+- Keep docs/exam-coverage.md current: update the status when a change covers an objective.
 
 ## Platform constraints
 - **Databricks Free Edition**: serverless only, no custom clusters, limited compute. Design everything to run on serverless. Flag any feature that Free Edition doesn't support.
@@ -57,7 +59,7 @@ This code is meant to be learned from. Every code file you create or change must
 - Before every block (table, flow, function, query), add a comment explaining what it does and why it is done this way.
 - Explain every Spark, Auto Loader, pipeline, Delta and bundle option: what it does, why we set it, and what would happen without it.
 - Point out gotchas and non-obvious behaviour, such as checkpoints being tied to flow names, or Python closures in loops.
-- Where a concept is on the exam, add a short "Exam:" note naming the topic.
+- Where a concept is on the exam, add a short note with the section of the exam guide, for example "Exam §5: Change Data Feed". The sections are in `docs/exam-coverage.md`.
 - Explain Databricks and Spark concepts, not basic Python syntax. Keep comments accurate: if you are unsure, check the docs or mark it as unverified.
 - When you change code, update its comments in the same change.
 - This applies to Python, SQL, YAML (bundle, pipeline and config files) and tests: for tests, explain what each test proves.

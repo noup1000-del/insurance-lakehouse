@@ -260,7 +260,7 @@ class Simulator:
                 self._add_claim(policy)
 
     # Changes a phone number or city. These are the changes that SCD2 keeps and SCD1 overwrites.
-    # Exam: Data Modelling (SCD type 1 and type 2).
+    # Exam §1: SCD type 1 and type 2.
     def _update_customers(self) -> None:
         for customer in self._active_customers():
             if self.rng.random() >= self.config.daily.customer_update_rate:
@@ -295,7 +295,7 @@ class Simulator:
         Children first, because then there is never a policy without a customer or a payment without
         a policy, not even halfway through the day. This is the only place that creates D changes.
 
-        Exam: Ensuring Data Security and Compliance (right to erasure). See ADR 0003.
+        Exam §6: right to erasure. See ADR 0003.
         """
         customer = self.rng.choice(self._rows("customers"))
         self._erasures.append(

@@ -12,7 +12,7 @@ Steps:
 2. snapshot_days says which days are complete.
 3. create_flows defines A and B for each table; C is plain SQL.
 
-Exam: Data Transformation, Cleansing, and Quality (AUTO CDC from snapshot, expectations).
+Exam §1: AUTO CDC from snapshot. Exam §3: expectations.
 """
 
 from datetime import date

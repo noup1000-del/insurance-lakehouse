@@ -19,7 +19,7 @@
 -- Without WITH VERSION, the flow works only once: a later update fails on a target with data.
 -- Gotcha: the progress belongs to the flow name, so a renamed flow starts from the beginning.
 --
--- Exam: Data Transformation, Cleansing, and Quality (AUTO CDC from snapshot, SCD type 2).
+-- Exam §1: AUTO CDC from snapshot, SCD type 2.
 
 CREATE OR REFRESH STREAMING TABLE sql_customers;
 

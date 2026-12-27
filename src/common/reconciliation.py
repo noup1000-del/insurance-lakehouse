@@ -3,7 +3,7 @@
 Place in the flow: used by the data tests between landing, bronze and the quality gate. Comparing
 per file and not only in total finds a missing file even when another file was loaded twice.
 
-Exam: Data Transformation, Cleansing, and Quality (reconciliation).
+Exam §1: integration tests (reconciliation).
 """
 
 

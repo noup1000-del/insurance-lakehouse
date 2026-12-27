@@ -9,7 +9,7 @@
 # 3. `targets` are the environments. `databricks bundle deploy -t dev` fills in the variables of dev
 #    and creates or changes only what differs from the last deployment.
 #
-# Exam: Debugging and Deploying (Declarative Automation Bundles, targets, variables).
+# Exam §8: Declarative Automation Bundles (targets, variables).
 
 # The workspace host is left out on purpose: it comes from your CLI profile
 # or from DATABRICKS_HOST, so this public repo does not expose it.

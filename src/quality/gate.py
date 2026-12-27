@@ -18,8 +18,7 @@ broke. Here nothing is lost: every bronze row is either on its way to silver or 
 Gotcha: a streaming table checks each row once. A changed rule applies to new rows only, unless the
 table gets a full refresh.
 
-Exam: Data Transformation, Cleansing, and Quality (expectations, quarantine), Monitoring and
-Alerting.
+Exam §3: expectations and quarantine. Exam §4: monitoring data quality.
 """
 
 from pathlib import Path
@@ -58,7 +57,7 @@ def read_stream(table: str) -> DataFrame:
     Gotcha: deletes do not flow through. The erasure job must delete from this table and from
     quarantine itself.
 
-    Exam: Ensuring Data Security and Compliance (deletes in streaming tables).
+    Exam §6: right to erasure (deletes in streaming tables).
     """
     return spark.readStream.option("skipChangeCommits", "true").table(table)
 

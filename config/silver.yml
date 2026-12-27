@@ -15,7 +15,7 @@
 # Values are converted with try_cast: a value that does not fit becomes null and is counted. A normal
 # cast would stop the pipeline and write the value to the event log (ADR 0003).
 #
-# Exam: Data Transformation, Cleansing, and Quality (typing, AUTO CDC), Data Modelling (SCD type 2).
+# Exam §1: AUTO CDC, SCD type 1 and 2. Exam §3: typed values from VARIANT.
 
 # How long AUTO CDC remembers a deleted key, so that a late row cannot bring it back. The default is
 # two days, but our rows arrive up to three days late (config/faults.yml).

@@ -5,7 +5,7 @@
 # Gotcha: rows that were checked before keep their old result when a rule changes. Only a full refresh
 # of `bronze.checked_events` checks them again.
 #
-# Exam: Data Transformation, Cleansing, and Quality (expectations, quarantine).
+# Exam §3: expectations and quarantine.
 #
 # condition:   SQL that is true for a BAD row. It can use the bronze columns and these names:
 #                {key}         the business key in the payload
