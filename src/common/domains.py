@@ -7,6 +7,8 @@ Steps:
 1. Read the YAML file.
 2. Make one SourceTable per entity and domain, plus one per entity for each event feed.
 
+It is the only module that all layers share. Code for one layer is in the folder of that layer.
+
 This is what "metadata-driven" means here: a new domain is a new line in config, not new code.
 """
 
@@ -45,6 +47,11 @@ class SourceTable:
         Exam §3: VARIANT (querying semi-structured data).
         """
         return f"payload:{'data.' if self.feed == 'cdc' else ''}{field}::string"
+
+
+def is_table(table: SourceTable) -> str:
+    """SQL that is true for the rows of one source table."""
+    return f"entity = '{table.entity}' AND event_type = '{table.domain}'"
 
 
 # Turns the parsed YAML into the list. Separate from reading, so tests need no file.

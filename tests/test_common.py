@@ -1,4 +1,4 @@
-"""Unit tests for src/common: the list of source tables and the row count comparison.
+"""Unit tests for the shared list of source tables, and for the row count comparison of the tests.
 
 Place in the flow: none, they run without Databricks. See ADR 0002.
 """
@@ -6,9 +6,9 @@ Place in the flow: none, they run without Databricks. See ADR 0002.
 from pathlib import Path
 
 import pytest
+from reconciliation import count_differences
 
 from common.domains import load_domains, parse_domains
-from common.reconciliation import count_differences
 from generator.sources import load_sources
 
 CONFIG = Path(__file__).parent.parent / "config"

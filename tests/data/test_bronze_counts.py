@@ -11,8 +11,7 @@ Exam §1: integration tests (reconciliation).
 """
 
 import pytest
-
-from common.reconciliation import count_differences
+from reconciliation import count_differences
 
 # Marks all tests in this file as data tests, which a plain `pytest` skips.
 pytestmark = pytest.mark.data

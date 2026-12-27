@@ -12,7 +12,7 @@ Steps, for every table that is enabled in config/silver.yml:
    they need a version query, which exists only in SQL (ADR 0004).
 3. `silver.conversion_failures` counts the values that could not be converted.
 
-common/silver.py makes the SQL from the config.
+silver/tables.py makes the SQL from the config.
 
 Gotcha: the progress of a flow belongs to its name, which by default is the name of its target. A
 renamed table starts again and reads all rows once more.
@@ -30,7 +30,7 @@ from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
 from common.domains import load_domains
-from common.silver import (
+from silver.tables import (
     CONTROL_COLUMNS,
     OPERATION,
     SEQUENCE,

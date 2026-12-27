@@ -1,7 +1,7 @@
 # The standard tables of silver: columns, types and history (ADR 0005).
 #
-# Place in the flow: quality gate -> silver. src/common/silver.py turns it into SQL, and
-# src/silver/entity_tables.py builds the tables. A unit test compares it with the source systems.
+# Place in the flow: quality gate -> silver. src/silver/tables.py turns it into SQL, and
+# src/silver/pipeline/entity_tables.py builds the tables. A unit test compares it with the source systems.
 #
 # How to read it, per domain:
 #   columns:  standard name -> type. Every entity gets the same names, so that gold can combine them.

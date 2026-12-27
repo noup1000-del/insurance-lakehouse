@@ -12,10 +12,10 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
+from reconciliation import count_differences
 
 from common.domains import load_domains
-from common.quality import UNKNOWN_SOURCE
-from common.reconciliation import count_differences
+from quality.rules import UNKNOWN_SOURCE
 
 pytestmark = pytest.mark.data
 ROOT = Path(__file__).parents[2]

@@ -21,17 +21,20 @@ resources:
       # Triggered: load what is new, then stop. `true` would keep running and use quota all day.
       # Exam §5: cost (triggered versus continuous).
       continuous: false
-      # The folder that is added to the Python path, so that `from common...` works in every file.
-      root_path: ../src   # makes src/common importable
+      # The folder that is added to the Python path, so that `from common...` and
+      # `from silver...` work in every file.
+      root_path: ../src
       # The files that define tables and flows. Order does not matter: Databricks reads them all and
       # derives the order of the tables from what they read.
+      # Only the folders `pipeline`: Databricks runs every file it finds here. The modules next to them
+      # are only imported, so that they can be tested without a pipeline.
       libraries:
         - glob:
-            include: ../src/bronze/**
+            include: ../src/bronze/pipeline/**
         - glob:
-            include: ../src/quality/**
+            include: ../src/quality/pipeline/**
         - glob:
-            include: ../src/silver/**
+            include: ../src/silver/pipeline/**
       # Values for the code, read with spark.conf.get(). This keeps names and paths out of src/.
       configuration:
         insurance.landing_path: /Volumes/${var.catalog}/${var.landing_schema}/${resources.volumes.landing_files.name}

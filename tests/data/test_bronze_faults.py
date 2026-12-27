@@ -15,8 +15,8 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
+from reconciliation import count_differences
 
-from common.reconciliation import count_differences
 from generator.faults import load_faults
 from generator.sources import load_sources
 

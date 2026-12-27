@@ -15,13 +15,13 @@ Where this project covers the objectives of the [Databricks Certified Data Engin
 
 | Objective | Where | Status |
 |---|---|---|
-| Project structure for bundles | [databricks.yml](../databricks.yml), [src/common](../src/common/) | covered |
+| Project structure for bundles | [databricks.yml](../databricks.yml), [src](../src/) | covered |
 | Library conflicts and failed installs | `exercises/dependencies` | exercise |
 | UDFs: Python, pandas, SQL, Unity Catalog | `exercises/udfs`; the masks of §6 are SQL functions in Unity Catalog | exercise |
-| Streaming with Lakeflow Pipelines and Auto Loader | [raw_events.py](../src/bronze/raw_events.py) | covered |
+| Streaming with Lakeflow Pipelines and Auto Loader | [raw_events.py](../src/bronze/pipeline/raw_events.py) | covered |
 | Lakeflow Jobs through UI, API and CLI | [monitoring.yml](../resources/monitoring.yml) runs from the CLI; still to do: a schedule, and a run through the API | planned |
-| Streaming table or materialized view | [gate.py](../src/quality/gate.py), at `snapshot_days` | covered |
-| AUTO CDC, SCD type 1 and 2 | [entity_tables.py](../src/silver/entity_tables.py); from snapshots in [snapshot_tables.sql](../src/silver/snapshot_tables.sql); [ADR 0005](adr/0005-silver.md) | covered |
+| Streaming table or materialized view | [gate.py](../src/quality/pipeline/gate.py), at `snapshot_days` | covered |
+| AUTO CDC, SCD type 1 and 2 | [entity_tables.py](../src/silver/pipeline/entity_tables.py); from snapshots in [snapshot_tables.sql](../src/silver/pipeline/snapshot_tables.sql); [ADR 0005](adr/0005-silver.md) | covered |
 | Structured Streaming or declarative pipelines | `exercises/streaming-state` | exercise |
 | If/Else and For Each in jobs | Daily job: For Each entity, run the checks; If/Else on refused snapshots | planned |
 | Compute, environments, retries | Erasure job: serverless environment, no automatic retries. High memory *(check)* | planned |
@@ -32,8 +32,8 @@ Where this project covers the objectives of the [Databricks Certified Data Engin
 
 | Objective | Where | Status |
 |---|---|---|
-| File formats and message buses | [raw_events.py](../src/bronze/raw_events.py) reads CSV and JSON; the other formats in `exercises/file-formats`. Kafka *(check)* | exercise |
-| Incremental CDC into Delta or Iceberg | [entity_tables.py](../src/silver/entity_tables.py) | covered |
+| File formats and message buses | [raw_events.py](../src/bronze/pipeline/raw_events.py) reads CSV and JSON; the other formats in `exercises/file-formats`. Kafka *(check)* | exercise |
+| Incremental CDC into Delta or Iceberg | [entity_tables.py](../src/silver/pipeline/entity_tables.py) | covered |
 | Database CDC with Lakeflow Connect | Needs classic compute: [study note](../exercises/study-notes.md) | not possible |
 | OpenSharing and Clean Rooms | Share gold totals with a reinsurer *(check)*. Clean Rooms are not possible: [study note](../exercises/study-notes.md) | planned |
 | Lakehouse Federation | Migration phase: the legacy Postgres database *(check)* | planned |
@@ -42,10 +42,10 @@ Where this project covers the objectives of the [Databricks Certified Data Engin
 
 | Objective | Where | Status |
 |---|---|---|
-| Window functions, joins, aggregations | Gold; window functions exist in [quality.py](../src/common/quality.py) | planned |
-| VARIANT | [raw_events.py](../src/common/raw_events.py), [ADR 0002](adr/0002-multiplex-bronze.md) | covered |
+| Window functions, joins, aggregations | Gold; window functions exist in [rules.py](../src/quality/rules.py) | planned |
+| VARIANT | [raw_events.py](../src/bronze/raw_events.py), [ADR 0002](adr/0002-multiplex-bronze.md) | covered |
 | AI functions, `ai_query` | Silver: classify a claim description, which the generator must add first. `ai_query` works on Free Edition, see below | planned |
-| Expectations: quarantine, drop, fail | [gate.py](../src/quality/gate.py), [ADR 0004](adr/0004-quarantine-and-snapshots.md) | covered |
+| Expectations: quarantine, drop, fail | [gate.py](../src/quality/pipeline/gate.py), [ADR 0004](adr/0004-quarantine-and-snapshots.md) | covered |
 
 **Test of `ai_query` on Free Edition (2026-12-27):** it works on the serverless SQL warehouse. Six invented claims were classified correctly as motor, property or travel by `gpt-oss-20b`, `llama-3-3-70b` and `gemma-3-12b`; `ai_classify` did the same. Not tested: inside a pipeline, and how many rows the quota allows. To remember when building:
 
@@ -67,7 +67,7 @@ Where this project covers the objectives of the [Databricks Certified Data Engin
 
 | Objective | Where | Status |
 |---|---|---|
-| Managed tables, Predictive Optimization, Liquid Clustering | Performance phase; bronze [is clustered](../src/bronze/raw_events.py) | planned |
+| Managed tables, Predictive Optimization, Liquid Clustering | Performance phase; bronze [is clustered](../src/bronze/pipeline/raw_events.py) | planned |
 | Deletion vectors, Liquid Clustering, `CLUSTER BY AUTO` | Gold facts; deletion vectors in [ADR 0003](adr/0003-right-to-erasure.md) | planned |
 | Caching | `exercises/table-layout` | exercise |
 | Change Data Feed | Silver claims to a table of status changes in gold | planned |

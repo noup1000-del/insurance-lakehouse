@@ -17,13 +17,13 @@ from functools import cache
 from pathlib import Path
 
 import pytest
+from reconciliation import count_differences
 
 from common.domains import load_domains
-from common.quality import load_quality
-from common.reconciliation import count_differences
-from common.silver import SilverColumn, load_silver
 from generator.config import load_config
 from generator.simulation import simulate
+from quality.rules import load_quality
+from silver.tables import SilverColumn, load_silver
 
 pytestmark = pytest.mark.data
 ROOT = Path(__file__).parents[2]

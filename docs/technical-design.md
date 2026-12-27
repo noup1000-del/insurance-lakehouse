@@ -59,6 +59,14 @@ One catalog per environment, `insurance_dev` and `insurance_prod`, with the same
 - **No schedule yet:** the job is started by hand.
 - **Do not rename flows:** a renamed flow reads all files again.
 
+### Code layout
+
+| Place | Holds |
+|---|---|
+| `src/<layer>/pipeline/` | Tables and flows. The pipeline loads only these files, and nothing imports them |
+| `src/<layer>/*.py` | Functions of that layer, with unit tests that need no Databricks |
+| `src/common/domains.py` | The list of source tables, the only module that layers share |
+
 ### Driven by config
 
 | File in `config/` | Decides |
