@@ -105,4 +105,4 @@ Where this project covers the objectives of the [Databricks Certified Data Engin
 | Objective | Where | Status |
 |---|---|---|
 | Table layout, clustering, compaction | Gold facts, clustered on the keys they are joined by | planned |
-| Dimensional model, materialized views, metric views | Gold: star schema, KPIs, claims ratio as metric view ([ADR 0006](adr/0006-gold.md), proposed) | planned |
+| Dimensional model, materialized views, metric views | Gold: star schema, KPIs, claims ratio as metric view ([ADR 0006](adr/0006-gold.md)). The [dimensions](../src/gold/dimensions.py) exist: SCD2, hash keys, informational primary keys, unknown member | planned |
