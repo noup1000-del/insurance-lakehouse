@@ -128,6 +128,7 @@ Tests 3 and 4 need prepared data. They ran on the same day with the real pipelin
 | 3. Control: wiped in the same way, but not in the erasure log | **The whole chain comes back**, in both. So the filter on the erasure log does the work, not the tombstone |
 | 3. Late policy that was unknown when the request was logged | The policy stays out, by its customer. **Its claim comes through**, because its policy is not in the log. The erasure job must find and log such policies ([ADR 0003](0003-right-to-erasure.md), section 5) |
 | 3. Same IDs in another entity | Not affected by the erasure |
+| 3. Late claim events, in the table that all entities share | The same results: blocked for the erased policy, not for the control or the same policy ID in another entity. The event of the late, unknown policy comes through as well |
 | 4. Life at a refused day | **Waits**, and does not jump to the complete day after it. General continues. After the missing rows arrived, both days were loaded in order, without false deletes |
 
 ## References

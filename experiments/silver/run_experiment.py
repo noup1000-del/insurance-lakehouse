@@ -10,7 +10,8 @@ the real one, in its own schemas. All people are fictional. In this folder:
 
 Everyone has a chain: customer n has policy n, with claim n and payment n. Only the policy knows the
 customer, and the claim and the payment know only the policy. So the erasure log needs the hash of
-the customer and that of each policy (ADR 0003).
+the customer and that of each policy (ADR 0003). A claim event also knows only the policy, but all
+entities share one table for it, silver.claim_events.
 
 Steps. Each one ends with a check, and the first difference stops the script:
 1. Load two Life days and the General changes. General deletes customer 2, and the chains 7 and 8.
@@ -29,6 +30,8 @@ What must happen, and why:
 - Policy 9 of the erased General 7 was still unknown when the request was logged. The policy stays
   out by its customer. Its claim comes THROUGH: it knows only a policy that is not in the log. The
   erasure job must therefore search again for late rows (ADR 0003, section 5).
+- Late claim events for the same policies behave like the claims, in the shared table: that of an
+  erased policy stays out, those of the control and of the same policy ID in another entity come in.
 - Life waits at day 4 and does not jump to day 5, while General continues.
 
 Run it only on a fresh deployment, because the pipeline remembers what it has loaded.
@@ -159,6 +162,30 @@ def general_files(day: int, changes: list[tuple]) -> list[tuple[str, str]]:
     return files
 
 
+def event_file(entity: str, numbers: list[int]) -> tuple[str, str]:
+    """One file of day 3 with an event for claim n of policy n, in the format of the generator."""
+    lines = [
+        json.dumps(
+            {
+                "event_id": f"{entity}-{number}",
+                "event_type": "CLAIM_REPORTED",
+                "event_ts": "2026-01-01T20:00:00.000000+00:00",
+                "entity": entity,
+                "claim": {
+                    "claim_id": key("claims", number),
+                    "policy_id": key("policies", number),
+                    "loss": {"date": "2026-01-01", "code": "X"},
+                    "amounts": {"claimed": 1000, "approved": None},
+                },
+            }
+        )
+        + "\n"
+        for number in numbers
+    ]
+    folder = f"{entity}/claim_events/ingest_date=2026-01-03"
+    return f"{folder}/claim_events_20260103T00.jsonl", "".join(lines)
+
+
 # The same operation for the whole chain of some customers.
 def chain(operation: str, numbers: list[int], time: str) -> list[tuple]:
     return [change(operation, domain, n, time) for domain in DOMAINS for n in numbers]
@@ -275,6 +302,8 @@ def main() -> None:
     # New on day 3: customer 5, and policy 9 of the erased customer 7 with its claim.
     new = [change("I", "customers", 5, "03 08"), change("I", "claims", 9, "01 21")]
     new += [change("I", "policies", 9, "01 21", customer_id=key("customers", 7))]
+    # Policy 3 is erased at Life but not at General, and policy 7 the other way round.
+    files += [event_file("life", [3, 4, 7]), event_file("general", [3, 7, 8, 9])]
     deliver_and_load([*files, *general_files(3, [*late, *new])])
     check(
         "the late rows passed the gate, so only silver can have stopped them",
@@ -305,6 +334,19 @@ def main() -> None:
         "known gap: but its claim comes through",
         presence("general", "claims", [9]),
         [(9, *there)],
+    )
+    check(
+        "the late events passed the gate too",
+        f"""SELECT entity, count(*) FROM {S}.checked_events
+            WHERE event_type = 'claim_events' AND size(_quarantine_reasons) = 0
+            GROUP BY entity ORDER BY entity""",
+        [("general", 4), ("life", 3)],
+    )
+    check(
+        "test 3, claim_events: erased Life 3 and General 7 stay out; the control, the same IDs in "
+        "the other entity and the known gap (General 9) come in",
+        f"SELECT event_id FROM {S}.claim_events ORDER BY event_id",
+        ["general-3", "general-8", "general-9", "life-4", "life-7"],
     )
     check(
         "test 4: only Life day 4 is refused",
