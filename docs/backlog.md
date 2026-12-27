@@ -22,9 +22,11 @@ All planned objectives are in the [exam coverage](exam-coverage.md). Agreed on h
 - **`ai_query`:** the generator must first add a claim description. Test it inside the pipeline before that.
 - **For Each:** loops over the checks per entity, not over pipelines, because Free Edition allows one active pipeline.
 
-## Before the dashboard
+## Before the KPI step of gold
 
-- **Unrealistic claims ratios:** 267% to 896% in January ([ADR 0006](adr/0006-gold.md), section 6), because the generator makes too many large claims for its premiums. Lower the claim rate or the claimed amounts in the generator. That changes all source files, so dev must be rebuilt from landing.
+The dimensions and facts can be built first.
+
+- **Unrealistic claim sizes:** the claims ratio is 486% to 1,161% in January ([ADR 0006](adr/0006-gold.md), section 6), because the generator makes too many large claims for its premiums. Lower the claimed amounts or the claim rate. That changes the source files, so dev must be rebuilt from landing, and the numbers in the ADRs must be measured again.
 
 ## Known and accepted
 

@@ -1,0 +1,65 @@
+# Gold: the dimensions, and what we must add because no source sends it (ADR 0006).
+#
+# Place in the flow: silver -> gold. src/gold/dimensions.py turns it into SQL, and
+# src/gold/pipeline/dimensions.py builds the tables.
+#
+# Exam §9: dimensional model (conformed dimensions, slowly changing dimensions).
+
+# The first and last day of dim_date. Fixed, and not taken from the data, so that a wrong date in one
+# row cannot make the calendar thousands of years long.
+calendar: {first: 2023-01-01, last: 2030-12-31}
+
+# Every entity of domains.yml needs a line. Names for reports.
+entities:
+  life: {entity_name: Life, business: "Life, health and unit-linked"}
+  syariah: {entity_name: Syariah, business: "Family and health takaful"}
+  general: {entity_name: General, business: "Motor, property and travel"}
+
+# Every product of code_mappings.yml needs a line, per entity.
+#
+# assumed_payment_frequency IS AN ASSUMPTION. No source sends it. We need it to spread a premium over
+# the days that it covers (earned premium, ADR 0006 section 6):
+#   monthly = the premium of a policy covers one calendar month
+#   single  = the premium is paid once and covers start_date to end_date
+# A wrong value makes the claims ratio of that product wrong by a large factor, about 12 for a yearly
+# policy. A real insurer must confirm it. Here, a unit test compares it with the generator.
+products:
+  life:
+    term_life: {product_name: Term life, assumed_payment_frequency: monthly}
+    health: {product_name: Health, assumed_payment_frequency: monthly}
+    unit_linked: {product_name: Unit-linked, assumed_payment_frequency: monthly}
+  syariah:
+    family_takaful: {product_name: Family takaful, assumed_payment_frequency: monthly}
+    health_takaful: {product_name: Health takaful, assumed_payment_frequency: monthly}
+  general:
+    motor: {product_name: Motor, assumed_payment_frequency: monthly}
+    property: {product_name: Property, assumed_payment_frequency: single}
+    travel: {product_name: Travel, assumed_payment_frequency: single}
+
+# The dimensions with history (SCD type 2), one table for all entities. The first column is the
+# business key. Per column:
+#   type: the type in gold, which must equal that in silver
+#   from: SQL on the silver columns, when it is not simply the column with the same name
+# Direct personal data is left out on purpose: names, national IDs, contact data, birth dates, licence
+# plates and addresses. Reports do not need them, and what is not in gold cannot leak from it.
+# Exam §6: anonymization (generalisation of a birth date to a year).
+history:
+  customer:
+    domain: customers
+    columns:
+      customer_id: {type: STRING}
+      gender: {type: STRING}
+      birth_year: {type: INT, from: year(birth_date)}
+      city: {type: STRING}
+      status: {type: STRING}
+  policy:
+    domain: policies
+    columns:
+      policy_id: {type: STRING}
+      customer_id: {type: STRING}   # also needed to leave out the policies of erased people
+      product: {type: STRING}
+      status: {type: STRING}
+      start_date: {type: DATE}   # the business date. valid_from is when the source recorded a version
+      end_date: {type: DATE}
+      sum_insured: {type: "DECIMAL(18,0)"}
+      premium_amount: {type: "DECIMAL(18,0)"}

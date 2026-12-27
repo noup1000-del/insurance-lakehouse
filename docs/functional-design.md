@@ -2,7 +2,7 @@
 
 What the system does and for whom. How it is built: [technical design](technical-design.md).
 
-**Status:** landing, bronze, the quality gate and silver work in dev. Everything marked *planned* does not exist yet.
+**Status:** landing, bronze, the quality gate, silver and the dimensions of gold work in dev. Everything marked *planned* does not exist yet.
 
 ## Purpose
 

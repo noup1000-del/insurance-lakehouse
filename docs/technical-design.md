@@ -16,7 +16,10 @@ flowchart LR
     days --> alert["Alert email"]
     gate -->|"good rows, AUTO CDC"| silver["Silver<br/>current + history,<br/>claim_events"]
     days -.->|"wait at a refused day"| silver
-    silver -.-> gold["Gold<br/>star schema, KPIs"]
+    silver --> dims["Gold<br/>dimensions"]
+    gate -->|"erasure requests"| dims
+    dims -.-> gold["Gold<br/>facts, KPIs"]
+    silver -.-> gold
     gold -.-> dash["Dashboard"]
 
     subgraph governance ["Governance: erasure"]
@@ -45,7 +48,8 @@ One catalog per environment, `insurance_dev` and `insurance_prod`, with the same
 | `governance` | `erasure_log`: who must stay erased, no access for users ([ADR 0003](adr/0003-right-to-erasure.md)) | Dev, empty |
 | `silver` | `<entity>_<domain>`, `<entity>_<domain>_history`, `claim_events` ([ADR 0005](adr/0005-silver.md)) | Dev |
 | `silver` | `conversion_failures`: checked and failed values per table, column and day | Dev |
-| `gold` | `dim_*`, `fact_*`, `kpi_*`, with an `entity` column and row filters ([ADR 0006](adr/0006-gold.md)) | Planned, proposed |
+| `gold` | `dim_date`, `dim_entity`, `dim_product`, `dim_customer`, `dim_policy` ([ADR 0006](adr/0006-gold.md)). No row filters yet: do not grant access | Dev |
+| `gold` | `fact_*`, `kpi_*`, `mv_*`, and row filters per entity | Planned |
 
 ## Pipeline and job
 
@@ -75,6 +79,7 @@ One catalog per environment, `insurance_dev` and `insurance_prod`, with the same
 | `quality_rules.yml` | Quality rules, snapshot limits, days accepted by hand |
 | `code_mappings.yml` | Source codes and their standard meaning |
 | `silver.yml` | Silver columns, types and history, which tables are built (`enabled`), and the event feeds |
+| `gold.yml` | Calendar, names of entities and products, columns of the dimensions. **`assumed_payment_frequency` is an assumption**, not source data |
 | `generator.yml`, `sources.yml`, `faults.yml` | The synthetic data and its injected faults |
 
 ## Deployment
