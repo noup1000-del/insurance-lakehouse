@@ -45,7 +45,7 @@ One catalog per environment, `insurance_dev` and `insurance_prod`, with the same
 | `governance` | `erasure_log`: who must stay erased, no access for users ([ADR 0003](adr/0003-right-to-erasure.md)) | Dev, empty |
 | `silver` | `<entity>_<domain>`, `<entity>_<domain>_history`, `claim_events` ([ADR 0005](adr/0005-silver.md)) | Dev |
 | `silver` | `conversion_failures`: checked and failed values per table, column and day | Dev |
-| `gold` | `dim_*`, `fact_*`, `kpi_*`, with an `entity` column and row filters | Planned |
+| `gold` | `dim_*`, `fact_*`, `kpi_*`, with an `entity` column and row filters ([ADR 0006](adr/0006-gold.md)) | Planned, proposed |
 
 ## Pipeline and job
 
