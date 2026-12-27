@@ -118,7 +118,7 @@ databricks bundle run deploy_views -t dev
 - **After a change of the generator's settings:** see [Resetting the test data](#resetting-the-test-data).
 - **By hand, once per environment:** create the catalog, then run `python scripts/setup_erasure.py --target dev`.
 - **Tests:** `pytest` runs without Databricks. `pytest -m data --target dev` checks the deployed tables and needs the generator's manifest.
-- **CI/CD** ([ADR 0007](adr/0007-ci-cd.md)): GitHub runs lint, unit tests and a search for secrets on each pull request. Run the data tests by hand before you open one. `bundle validate` on GitHub and the prod deploy, started by hand, are *planned*.
+- **CI/CD** ([ADR 0007](adr/0007-ci-cd.md)): GitHub runs lint, unit tests, a search for secrets and `bundle validate` on each pull request. Run the data tests by hand before you open one. The log of `validate` only shows passed or failed, because it is public: run the command yourself to see an error. The prod deploy, started by hand, is *planned*.
 - **After a change of the dependencies:** run `uv lock` and commit `uv.lock`, or the checks fail.
 
 ### Resetting the test data

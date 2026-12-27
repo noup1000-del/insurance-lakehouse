@@ -17,7 +17,7 @@ Decisions and work that are planned but not started.
 
 ## CI/CD
 
-- **Rotate the service principal secrets** ([ADR 0007](adr/0007-ci-cd.md)). Write the expiry date of each secret here when it is created, and replace it at least two weeks earlier: create a new one, store it in GitHub, run the workflow, and only then delete the old one. Not created yet: `ci-validate` and `prod-deploy`.
+- **Rotate the service principal secrets** ([ADR 0007](adr/0007-ci-cd.md)). Write the expiry date of each secret here when it is created, and replace it at least two weeks earlier: create a new one, store it in GitHub, run the workflow, and only then delete the old one. `ci-validate`: expires on *(fill in when created)*. `prod-deploy`: not created yet.
 - **First prod deploy:** after the VACUUM check, with the three preparations of ADR 0007, decision 3.
 
 ## Agreed for the exam objectives
