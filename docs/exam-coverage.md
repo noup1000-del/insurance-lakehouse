@@ -11,12 +11,43 @@ Where this project covers the objectives of the [Databricks Certified Data Engin
 
 *(check)* = we have not confirmed that it works on Free Edition.
 
+## Where we stand (2026-12-27)
+
+All 45 objectives of the guide have a row below. Compared line by line with the guide, which was still the current version on the [certification page](https://www.databricks.com/learn/certification/data-engineer-professional). Check that again two weeks before the exam.
+
+| Section | Weight | Covered | Planned | Exercise | Not possible |
+|---|---|---|---|---|---|
+| §1 | 23% | 4 | 4 | 4 | 0 |
+| §2 | 12% | 1 | 2 | 1 | 1 |
+| §3 | 12% | 3 | 1 | 0 | 0 |
+| §4 | 10% | 0 | 5 | 0 | 0 |
+| §5 | 15% | 0 | 4 | 2 | 0 |
+| §6 | 8% | 0 | 5 | 0 | 0 |
+| §7 | 5% | 0 | 2 | 0 | 0 |
+| §8 | 10% | 1 | 2 | 1 | 0 |
+| §9 | 5% | 1 | 1 | 0 | 0 |
+| **Total** | 100% | **10** | **26** | **8** | **1** |
+
+## Order of work
+
+Every objective that is not covered belongs to one package.
+
+| Package | Objectives | Count | Waits for |
+|---|---|---|---|
+| 1. Daily job and monitoring | §1 jobs, control flow, compute; all of §4; §8 job repair | 9 | - |
+| 2. Governance | All of §6 and §7 | 7 | The erasure job waits for the VACUUM check |
+| 3. Prod deploy | §8 CI/CD and Git folders | 1 | The VACUUM check, from 2027-01-02 |
+| 4. Performance | §5 managed tables, table features, Change Data Feed, query profile; §9 table layout | 5 | - |
+| 5. Silver and gold extras | §1 test functions; §3 AI functions | 2 | - |
+| 6. Sharing and federation | §2 OpenSharing, federation | 2 | - |
+| 7. Exercises | §1 libraries, UDFs, Structured Streaming (2); §2 formats; §5 caching, partitioning; §8 Spark UI | 8 | - |
+
 ## §1 Developing code with Python and SQL (23%)
 
 | Objective | Where | Status |
 |---|---|---|
 | Project structure for bundles | [databricks.yml](../databricks.yml), [src](../src/) | covered |
-| Library conflicts and failed installs | `exercises/dependencies` | exercise |
+| Library conflicts and failed installs: PyPI, local wheels, source archives | `exercises/dependencies`, on serverless, in a pipeline and from a bundle | exercise |
 | UDFs: Python, pandas, SQL, Unity Catalog | `exercises/udfs`; the masks of §6 are SQL functions in Unity Catalog | exercise |
 | Streaming with Lakeflow Pipelines and Auto Loader | [raw_events.py](../src/bronze/transformations/raw_events.py) | covered |
 | Lakeflow Jobs through UI, API and CLI | [monitoring.yml](../resources/monitoring.yml) runs from the CLI; still to do: a schedule, and a run through the API | planned |
@@ -24,28 +55,28 @@ Where this project covers the objectives of the [Databricks Certified Data Engin
 | AUTO CDC, SCD type 1 and 2 | [entity_tables.py](../src/silver/transformations/entity_tables.py); from snapshots in [snapshot_tables.sql](../src/silver/transformations/snapshot_tables.sql); removing duplicate events with `claim_events`; [ADR 0005](adr/0005-silver.md) | covered |
 | Structured Streaming or declarative pipelines | `exercises/streaming-state` | exercise |
 | If/Else and For Each in jobs | Daily job: For Each entity, run the checks; If/Else on refused snapshots | planned |
-| Compute, environments, retries | Erasure job: serverless environment, no automatic retries. High memory *(check)* | planned |
-| Tests with `assertDataFrameEqual`, `transform` | Gold transformations; [tests](../tests/) use plain pytest so far | planned |
+| Compute, environments, performance mode, retries | Daily job: performance mode and retries. Erasure job: serverless environment, no automatic retries. [views.yml](../resources/views.yml) already has an environment. High memory *(check)* | planned |
+| Tests with `assertDataFrameEqual`, `assertSchemaEqual`, `transform` | Gold transformations. Unit and integration [tests](../tests/) exist, but use plain pytest so far | planned |
 | Watermarks, output modes, `foreachBatch`, checkpoints | `exercises/streaming-state` | exercise |
 
 ## §2 Data ingestion and acquisition (12%)
 
 | Objective | Where | Status |
 |---|---|---|
-| File formats and message buses | [raw_events.py](../src/bronze/transformations/raw_events.py) reads CSV and JSON; the other formats in `exercises/file-formats`. Kafka *(check)* | exercise |
+| File formats and message buses | [raw_events.py](../src/bronze/transformations/raw_events.py) reads CSV and JSON. Delta, Parquet, Iceberg and binary in `exercises/file-formats`. Kafka, Kinesis and Pub/Sub: probably only to study, because Free Edition limits outbound internet access *(check)* | exercise |
 | Incremental CDC into Delta or Iceberg | [entity_tables.py](../src/silver/transformations/entity_tables.py) | covered |
 | Database CDC with Lakeflow Connect | Needs classic compute: [study note](../exercises/study-notes.md) | not possible |
-| OpenSharing and Clean Rooms | Share gold totals with a reinsurer *(check)*. Clean Rooms are not possible: [study note](../exercises/study-notes.md) | planned |
-| Lakehouse Federation | Migration phase: the legacy Postgres database *(check)* | planned |
+| OpenSharing (D2D and Databricks-to-Open) and Clean Rooms | Share gold totals with a reinsurer. Sharing outside the account is off in this metastore *(check if we can turn it on)*. Clean Rooms are not possible: [study note](../exercises/study-notes.md) | planned |
+| Lakehouse Federation, with its permissions and credentials | Migration phase: a connection to the legacy Postgres database, with `USE CONNECTION` *(check)* | planned |
 
 ## §3 Data manipulation (12%)
 
 | Objective | Where | Status |
 |---|---|---|
 | Window functions, joins, aggregations | Silver and its gate: `lag()` in [quality/rules.py](../src/quality/rules.py), `row_number()` with `QUALIFY` in [snapshot_tables.sql](../src/silver/transformations/snapshot_tables.sql), a broadcast anti join in [entity_tables.py](../src/silver/transformations/entity_tables.py), counts per group in [silver/tables.py](../src/silver/tables.py). Gold adds joins on a period | covered |
-| VARIANT | Storing: [bronze/events.py](../src/bronze/events.py), [ADR 0002](adr/0002-multiplex-bronze.md). Reading, also nested fields: [silver/tables.py](../src/silver/tables.py), [silver.yml](../config/silver.yml) | covered |
+| VARIANT | Storing: [bronze/events.py](../src/bronze/events.py), [ADR 0002](adr/0002-multiplex-bronze.md). Reading, also nested fields: [silver/tables.py](../src/silver/tables.py), [silver.yml](../config/silver.yml). We read with `payload:field::type`; know also `parse_json` and `variant_get`, which do the same as functions | covered |
 | AI functions, `ai_query` | Silver: classify a claim description, which the generator must add first. `ai_query` works on Free Edition, see below | planned |
-| Expectations: quarantine, drop, fail | [gate.py](../src/quality/transformations/gate.py), [ADR 0004](adr/0004-quarantine-and-snapshots.md) | covered |
+| Expectations: quarantine, drop, fail | Quarantine is built; the code explains why we do not drop or fail: [gate.py](../src/quality/transformations/gate.py), [ADR 0004](adr/0004-quarantine-and-snapshots.md) | covered |
 
 **Test of `ai_query` on Free Edition (2026-12-27):** it works on the serverless SQL warehouse. Six invented claims were classified correctly as motor, property or travel by `gpt-oss-20b`, `llama-3-3-70b` and `gemma-3-12b`; `ai_classify` did the same. Not tested: inside a pipeline, and how many rows the quota allows. To remember when building:
 
@@ -57,17 +88,19 @@ Where this project covers the objectives of the [Databricks Certified Data Engin
 
 | Objective | Where | Status |
 |---|---|---|
-| System tables | Cost and run time per job and pipeline *(check)* | planned |
+| System tables: billing, compute, access, lakeflow | DBUs and run time per job and pipeline, and who read personal data (`access.audit`). See the check below | planned |
 | REST API, CLI and SDK for monitoring | Script that reports recent runs and failures | planned |
 | Pipeline event log | Quality counts per run; [test_quality_gate.py](../tests/data/test_quality_gate.py) already checks it for personal data | planned |
-| Alerts | `waiting_snapshots` in [monitoring.yml](../resources/monitoring.yml) | covered |
+| Alerts: data quality, business metrics, cost, queries, security, job branching | Data quality works: `waiting_snapshots` in [monitoring.yml](../resources/monitoring.yml). Still to do: an alert on DBUs and one on the claims ratio, and a job that branches on the result | planned |
 | Jobs UI and Jobs API | Same script as the REST API | planned |
+
+**Check of the system tables (2026-12-27):** `billing.usage`, `compute.warehouse_events`, `access.audit`, `lakeflow.*` and `query.history` have data. `compute.clusters` is empty, because we only use serverless. `billing.list_prices` and `access.table_lineage` gave an error that the share is not active. So we can report DBUs but not money, and lineage only in Catalog Explorer.
 
 ## §5 Cost and performance optimization (15%)
 
 | Objective | Where | Status |
 |---|---|---|
-| Managed tables, Predictive Optimization, Liquid Clustering | Performance phase; bronze [is clustered](../src/bronze/transformations/raw_events.py) | planned |
+| Managed tables, Predictive Optimization, Liquid Clustering | All tables are managed, bronze [is clustered](../src/bronze/transformations/raw_events.py), and Predictive Optimization is on: it has already clustered and compacted tables in dev. Still to do: explain and measure it in the performance phase | planned |
 | Deletion vectors, Liquid Clustering, `CLUSTER BY AUTO` | Gold facts; deletion vectors in [ADR 0003](adr/0003-right-to-erasure.md) | planned |
 | Caching | `exercises/table-layout` | exercise |
 | Change Data Feed | Silver claims to a table of status changes in gold | planned |
@@ -78,11 +111,11 @@ Where this project covers the objectives of the [Databricks Certified Data Engin
 
 | Objective | Where | Status |
 |---|---|---|
-| Least privilege | Grants per schema; needs a second user or group *(check)* | planned |
-| ABAC with governed tags | `pii` tag on silver columns with one mask policy; row filter per entity in gold *(check)* | planned |
-| Anonymization and pseudonymization | Masks in silver, birth year in gold; the [erasure log](../scripts/setup_erasure.py) has keyed hashes, and silver blocks rows with them | planned |
-| PII detection and masking in pipelines | Test that every personal column in `silver.yml` has the `pii` tag; Data Classification *(check)* | planned |
-| Purging and right to erasure | Erasure job ([ADR 0003](adr/0003-right-to-erasure.md)); tried in an [experiment](../experiments/erasure/run_experiment.py) | planned |
+| Least privilege, on data and workspace resources | [ADR 0007](adr/0007-ci-cd.md): `ci-validate` has only workspace access, and the group `users` has no warehouse. Still to do: grants per schema, with a second group *(check)* | planned |
+| ABAC with governed tags | `pii` tag on silver columns with one mask policy; row filter per entity in gold. Governed tags exist here; creating our own *(check)* | planned |
+| Anonymization and pseudonymization: hashing, tokenization, suppression, generalization | Built: hashing in the [erasure log](../scripts/setup_erasure.py), suppression (gold has no names or contact details) and generalization (birth year) in [gold.yml](../config/gold.yml). Still to do: tokenization, and masks in silver | planned |
+| PII detection and masking, batch and streaming | Test that every personal column in `silver.yml` has the `pii` tag; Data Classification *(check)* | planned |
+| Purging, retention and right to erasure | Erasure job ([ADR 0003](adr/0003-right-to-erasure.md)); tried in an [experiment](../experiments/erasure/run_experiment.py). Gold already leaves out erased people. Silver has the filter, but the erasure log is empty until the job exists | planned |
 
 ## §7 Data governance (5%)
 
@@ -104,5 +137,5 @@ Where this project covers the objectives of the [Databricks Certified Data Engin
 
 | Objective | Where | Status |
 |---|---|---|
-| Table layout, clustering, compaction | Gold facts, clustered on the keys they are joined by | planned |
+| Table layout, clustering, compaction, for Delta and Iceberg | Gold facts, clustered on the keys they are joined by; file sizes before and after | planned |
 | Dimensional model, materialized views, metric views | Gold: star schema, KPIs, claims ratio as metric view ([ADR 0006](adr/0006-gold.md)). The [dimensions](../src/gold/dimensions.py) and [facts](../src/gold/facts.py) exist: SCD2, hash keys, informational primary and foreign keys, unknown member. [Metric view](../src/gold/metric_views/mv_claims_ratio.yml) on the facts, and a [KPI table](../src/gold/kpis.py) with only sums | covered |

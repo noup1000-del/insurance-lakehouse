@@ -39,16 +39,16 @@ Domains per entity: customers, policies, claims, payments. Leadership needs one 
 3. **Bronze (multiplex)**: one raw event table with source, entity, event type, operation, ingest time, file name, and payload as **VARIANT**. Auto Loader with schema evolution and a rescued data column.
 4. **Quality gate**: expectations that only count (never fail: that writes the row to the event log, ADR 0003), quarantine tables with the reason recorded
 5. **Silver**: fan-out per domain and entity from the multiplex table, typed columns extracted from VARIANT, code mapping to one standard, dedup, **AUTO CDC** into SCD1 and SCD2 (handles out-of-order changes)
-6. **Gold**: star schema with conformed dimensions (dim_customer SCD2, dim_policy, dim_product, dim_entity, dim_date) and facts (fact_claims, fact_premium); surrogate keys, an unknown member (-1), informational PK/FK constraints; KPI **materialized views** and **metric views** (claims ratio, premium per entity, claim handling time)
+6. **Gold**: star schema with conformed dimensions (dim_customer SCD2, dim_policy, dim_product, dim_entity, dim_date) and facts (fact_claims, fact_premium, fact_premium_earned); surrogate keys, an unknown member (-1), informational PK/FK constraints; KPI **materialized views** and **metric views** (claims ratio, premium per entity, claim handling time)
 7. **Consumption**: dashboard, a Delta sink for an external consumer, Iceberg-readable gold (UniForm)
 8. **Across all layers**: Unity Catalog tags, column masks on PII, row filters per entity, lineage, right-to-erasure flow, monitoring, cost views from system tables
 
-Streaming vs batch: bronze and silver CDC are streaming tables (triggered), the claims feed is near real time, gold KPIs are materialized views, reference data is batch, and the dashboard refreshes daily via a scheduled job.
+Streaming vs batch: bronze and silver CDC are streaming tables (triggered), the claims feed is loaded with every run, gold KPIs are materialized views, reference data is batch, and the dashboard refreshes daily via a scheduled job.
 
 ## Engineering principles
 - **Metadata-driven**: adding a domain or entity is a config change, not new code. Tables are generated in a loop from config.
 - **Nothing hard-coded**: catalog, schema and volume paths come from bundle variables per target (dev/prod = separate catalogs). No secrets in code; use a secret scope / GitHub secrets.
-- Config files: `config/domains.yml`, `config/quality_rules.yml`, `config/code_mappings.yml`, `config/silver.yml`, `config/governance.yml`
+- Config files: `config/domains.yml`, `config/quality_rules.yml`, `config/code_mappings.yml`, `config/silver.yml`, `config/gold.yml`, `config/governance.yml` *(planned)*
 - Python: virtual environment, `ruff`, `pytest`, pre-commit hooks, type hints, small pure functions in `src/<layer>/` and `src/common/`, so they can be unit-tested locally.
 - Data tests: one current row per key in SCD2, no overlapping validity dates, no orphan facts, totals reconcile with source.
 - Idempotent reruns and backfills.
@@ -68,23 +68,26 @@ This code is meant to be learned from. Every code file you create or change must
 ```
 insurance-lakehouse/
 ├── databricks.yml          # bundle: variables + dev/prod targets
-├── resources/              # pipelines.yml, jobs.yml
+├── resources/              # pipelines.yml, monitoring.yml, views.yml, unity_catalog.yml
 ├── src/
 │   ├── common/             # domains.py: the only module that all layers share
 │   ├── bronze/  quality/  silver/  gold/
 │   │   ├── *.py            # helper modules of the layer: importable, unit-tested
 │   │   └── transformations/  # tables and flows, the only files the pipeline loads
 │   └── explorations/       # queries to run by hand, never part of the pipeline
-├── config/                 # domains, quality rules, code mappings, governance
+├── config/                 # domains, quality rules, code mappings, silver, gold, generator
 ├── generator/              # synthetic source data
+├── scripts/                # run by hand: erasure setup, recheck of the gate, generated SQL
+├── experiments/            # separate bundles that test one question for an ADR
+├── exercises/              # exam topics that do not fit the case
 ├── tests/                  # unit and data tests
-├── docs/                   # architecture, adr/
+├── docs/                   # functional and technical design, exam coverage, backlog, adr/
 └── .github/workflows/      # CI/CD
 ```
 
 ## Roadmap
-- **Phase 1, core pipeline:** naming conventions and catalog setup → data generator → multiplex bronze → expectations and quarantine → silver fan-out and AUTO CDC SCD2 → gold star schema and KPI materialized views
-- **Phase 2, production readiness:** bundles with dev/prod, GitHub Actions (tests and validate on PR, prod deploy started by hand: ADR 0007), unit and data tests, Lakeflow Jobs
+- **Phase 1, core pipeline (done):** naming conventions and catalog setup → data generator → multiplex bronze → expectations and quarantine → silver fan-out and AUTO CDC SCD2 → gold star schema and KPI materialized views
+- **Phase 2, production readiness (busy: jobs and the prod deploy are open):** bundles with dev/prod, GitHub Actions (tests and validate on PR, prod deploy started by hand: ADR 0007), unit and data tests, Lakeflow Jobs
 - **Phase 3, governance:** tags, masks, row filters, right to erasure, lineage
 - **Phase 4, performance and interop:** liquid clustering with before/after profiles, cost views, Delta sink, UniForm/Iceberg
 - **Phase 4b, migration scenario:** a legacy star schema (Postgres or exported files) with SCD2 history → initial load and key mapping → reconciliation → metric views → PK/FK and unknown members
