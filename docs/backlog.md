@@ -22,6 +22,10 @@ All planned objectives are in the [exam coverage](exam-coverage.md). Agreed on h
 - **`ai_query`:** the generator must first add a claim description. Test it inside the pipeline before that.
 - **For Each:** loops over the checks per entity, not over pipelines, because Free Edition allows one active pipeline.
 
+## Before the dashboard
+
+- **Unrealistic claims ratios:** 267% to 896% in January ([ADR 0006](adr/0006-gold.md), section 6), because the generator makes too many large claims for its premiums. Lower the claim rate or the claimed amounts in the generator. That changes all source files, so dev must be rebuilt from landing.
+
 ## Known and accepted
 
 - **Amount 0 stays a number:** after day 15, General sends amounts as text, but the generator leaves an approved amount of 0 as a number (`generator/faults.py`). Silver accepts both formats, so this is not fixed.

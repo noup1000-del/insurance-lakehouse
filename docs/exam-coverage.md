@@ -42,7 +42,7 @@ Where this project covers the objectives of the [Databricks Certified Data Engin
 
 | Objective | Where | Status |
 |---|---|---|
-| Window functions, joins, aggregations | Gold. In silver already: `lag()` in [rules.py](../src/quality/rules.py), `QUALIFY` in [snapshot_tables.sql](../src/silver/pipeline/snapshot_tables.sql), an anti join in [entity_tables.py](../src/silver/pipeline/entity_tables.py) | planned |
+| Window functions, joins, aggregations | Silver and its gate: `lag()` in [rules.py](../src/quality/rules.py), `row_number()` with `QUALIFY` in [snapshot_tables.sql](../src/silver/pipeline/snapshot_tables.sql), a broadcast anti join in [entity_tables.py](../src/silver/pipeline/entity_tables.py), counts per group in [tables.py](../src/silver/tables.py). Gold adds joins on a period | covered |
 | VARIANT | Storing: [raw_events.py](../src/bronze/raw_events.py), [ADR 0002](adr/0002-multiplex-bronze.md). Reading, also nested fields: [tables.py](../src/silver/tables.py), [silver.yml](../config/silver.yml) | covered |
 | AI functions, `ai_query` | Silver: classify a claim description, which the generator must add first. `ai_query` works on Free Edition, see below | planned |
 | Expectations: quarantine, drop, fail | [gate.py](../src/quality/pipeline/gate.py), [ADR 0004](adr/0004-quarantine-and-snapshots.md) | covered |
@@ -105,4 +105,4 @@ Where this project covers the objectives of the [Databricks Certified Data Engin
 | Objective | Where | Status |
 |---|---|---|
 | Table layout, clustering, compaction | Gold facts, clustered on the keys they are joined by | planned |
-| Dimensional model, materialized views, metric views | Gold: star schema, KPIs, claims ratio as metric view | planned |
+| Dimensional model, materialized views, metric views | Gold: star schema, KPIs, claims ratio as metric view ([ADR 0006](adr/0006-gold.md), proposed) | planned |
