@@ -43,7 +43,7 @@ One catalog per environment, `insurance_dev` and `insurance_prod`, with the same
 | `bronze` | `checked_events`: the same rows with the rules they broke; `snapshot_days`: accepted or refused days ([ADR 0004](adr/0004-quarantine-and-snapshots.md)) | Dev |
 | `quarantine` | `<entity>_<domain>`, and `unknown_source` for unexpected folders | Dev |
 | `governance` | `erasure_log`: who must stay erased, no access for users ([ADR 0003](adr/0003-right-to-erasure.md)) | Dev, empty |
-| `silver` | `<entity>_<domain>`, `<entity>_<domain>_history`, `claim_events` ([ADR 0005](adr/0005-silver.md)) | Dev: customers of General and Life |
+| `silver` | `<entity>_<domain>`, `<entity>_<domain>_history`, `claim_events` ([ADR 0005](adr/0005-silver.md)) | Dev: customers and policies of all entities |
 | `silver` | `conversion_failures`: checked and failed values per table, column and day | Dev |
 | `gold` | `dim_*`, `fact_*`, `kpi_*`, with an `entity` column and row filters | Planned |
 

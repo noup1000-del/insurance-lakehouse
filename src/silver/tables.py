@@ -27,8 +27,13 @@ from common.domains import SourceTable, is_table
 # source columns.
 OPERATION, SEQUENCE, DAY = "_operation", "_sequence_ts", "_day"
 CONTROL_COLUMNS = [OPERATION, SEQUENCE, DAY]
-# Our type name -> Spark type. A new type (amount) is added when the first table needs it.
+# Our type name -> Spark type, for the types that need only a cast.
 CASTS = {"date": "DATE", "timestamp": "TIMESTAMP"}
+# The notations of an amount that we accept (ADR 0005): only digits, or groups of three digits with
+# dots between them, both with an optional minus. Everything else could mean two things. The first
+# group has no leading zero, because 0.500 is more likely a decimal than 500.
+# [.] is a dot. The usual \\. would need extra escaping in SQL.
+AMOUNT = "^-?([0-9]+|[1-9][0-9]{0,2}([.][0-9]{3})+)$"
 
 
 @dataclass(frozen=True)
@@ -55,9 +60,16 @@ class SilverColumn:
             # CASE without ELSE gives null for a code that is not in the list.
             whens = " ".join(f"WHEN '{code}' THEN '{name}'" for code, name in self.codes.items())
             return f"CASE {self.raw} {whens} END"
+        if self.type == "amount":
+            # Check the notation first, and only then remove the dots. Without the check, "1.50"
+            # would silently become 150. decimal(18,0) and not double, which cannot hold every
+            # amount exactly. An amount with more than 18 digits becomes null through try_cast.
+            text = f"trim({self.raw})"
+            digits = f"replace({text}, '.', '')"
+            return f"CASE WHEN {text} RLIKE '{AMOUNT}' THEN try_cast({digits} AS DECIMAL(18,0)) END"
         if self.type in CASTS:
             return f"try_cast({self.raw} AS {CASTS[self.type]})"
-        raise ValueError(f"{self.name}: type {self.type!r} is not built yet")
+        raise ValueError(f"{self.name}: unknown type {self.type!r}")
 
     @property
     def failed(self) -> str:

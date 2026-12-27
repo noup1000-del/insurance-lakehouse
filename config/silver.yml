@@ -6,7 +6,8 @@
 # How to read it, per domain:
 #   columns:  standard name -> type. Every entity gets the same names, so that gold can combine them.
 #             string, date, timestamp
-#             amount = whole rupiah as decimal(18,0). It accepts 1500000 and the text "1.500.000".
+#             amount = whole rupiah as decimal(18,0). It accepts 1500000 and the text "1.500.000". The
+#                      exact rule is in ADR 0005.
 #             code   = translated with config/code_mappings.yml, under the name of the column
 #   only:     columns that one entity has, or that arrive under a name of their own there
 #   renamed:  entity -> standard name: source name, where the two differ
@@ -27,7 +28,13 @@ tombstone_days: 7
 erasure_key_versions: [1]
 
 # The tables that silver builds now. The other tables below are designed, but not built yet.
-enabled: [general_customers, life_customers]
+enabled:
+  - life_customers
+  - syariah_customers
+  - general_customers
+  - life_policies
+  - syariah_policies
+  - general_policies
 
 domains:
   customers:
