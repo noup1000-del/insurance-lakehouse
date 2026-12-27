@@ -93,6 +93,13 @@ databricks bundle run load_and_check -t dev
 ```
 
 - **After a change in `silver.yml` or `gap_days`:** run `python scripts/generate_snapshot_sql.py` and commit the SQL. A unit test fails if you forget.
+- **After a change in `quality_rules.yml`:** old rows keep their old result until `checked_events` is fully refreshed. Always do that **together with all quarantine tables**, in one update:
+
+  ```bash
+  python scripts/recheck_quality.py --target dev
+  ```
+
+  Quarantine reads `checked_events` as a stream with `skipChangeCommits`. Without its own full refresh it does not fail, but silently gets every rejected row twice. Silver reads the same rows again too, but AUTO CDC recognises them.
 - **By hand, once per environment:** create the catalog, then run `python scripts/setup_erasure.py --target dev`.
 - **Tests:** `pytest` runs without Databricks. `pytest -m data --target dev` checks the deployed tables and needs the generator's manifest.
 - **CI/CD** *(planned)*: tests and validation on each pull request, deployment on merge.

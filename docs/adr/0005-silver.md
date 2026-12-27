@@ -47,7 +47,7 @@ We considered one SCD2 table per domain and a view for the current rows. That is
 | `1500000`, `0` | The same number | Only digits |
 | `1.500`, `1.500.000` | 1500, 1500000 | Dots, but only between groups of three digits |
 | `" 1.500 "` | 1500 | Spaces around it have no meaning |
-| `-1.500` | -1500 | The notation is clear. Whether a negative amount is allowed is a rule for the quality gate, which has none yet |
+| `-1.500` | -1500 | The notation is clear. Whether it is allowed is decided per column in the quality gate ([ADR 0004](0004-quarantine-and-snapshots.md)): a warning for policies and claims, none for payments |
 | `1.500,50`, `1500.50` | Null | Rounding would silently change the amount, and leaving out the comma would make it 150050 |
 | `1.50`, `1,500`, `0.500` | Null | Could be a decimal or a thousand, so we do not guess |
 | `Rp 1.500`, `USD 1.500` | Null | The source changed its format. A prefix can also announce another currency |
