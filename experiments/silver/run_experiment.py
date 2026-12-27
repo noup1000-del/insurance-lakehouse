@@ -8,24 +8,32 @@ the real one, in its own schemas. All people are fictional. In this folder:
     python run_experiment.py
     databricks bundle destroy                            (and delete the secret scope silver-test)
 
+Everyone has a chain: customer n has policy n, with claim n and payment n. Only the policy knows the
+customer, and the claim and the payment know only the policy. So the erasure log needs the hash of
+the customer and that of each policy (ADR 0003).
+
 Steps. Each one ends with a check, and the first difference stops the script:
-1. Load two Life days and the General changes. General deletes customers 2, 7 and 8.
-2. Play the erasure job: Life 3 and General 7 are logged and removed from bronze and silver. Life 4
-   and General 8 are removed in the same way, but NOT logged. They are the control.
-3. Deliver late rows for all of them, half of Life day 4, and a complete day 5.
+1. Load two Life days and the General changes. General deletes customer 2, and the chains 7 and 8.
+2. Play the erasure job: the chains Life 3 and General 7 are logged and removed from bronze and
+   silver. The chains Life 4 and General 8 are removed in the same way, but NOT logged. They are the
+   control.
+3. Deliver late rows for all of them, half of the Life customers of day 4, and a complete day 5.
 4. Deliver the rest of day 4.
 
 What must happen, and why:
 - General 2, only deleted: stays out, because AUTO CDC remembers the delete (tombstone).
-- Life 3 and General 7, erased: stay out, because of the filter on the erasure log.
-- Life 4 and General 8, the control: come back. Our own DELETE also removed the tombstone. If they
-  stayed out too, this test would not prove that the filter does the work.
-- General 3 has the same ID as the erased Life 3, and stays: a request covers one entity.
+- Life 3 and General 7, erased: the whole chain stays out, because of the filter on the erasure log.
+- Life 4 and General 8, the control: the whole chain comes back. Our own DELETE also removed the
+  tombstone. If they stayed out too, this test would not prove that the filter does the work.
+- General 3 has the same IDs as the erased Life 3, and stays: a request covers one entity.
+- Policy 9 of the erased General 7 was still unknown when the request was logged. The policy stays
+  out by its customer. Its claim comes THROUGH: it knows only a policy that is not in the log. The
+  erasure job must therefore search again for late rows (ADR 0003, section 5).
 - Life waits at day 4 and does not jump to day 5, while General continues.
 
 Run it only on a fresh deployment, because the pipeline remembers what it has loaded.
 
-All checks passed on 2026-12-27. The results are in ADR 0005.
+The results of 2026-12-27 are in ADR 0005.
 
 Exam §6: right to erasure. Exam §1: AUTO CDC (tombstones, snapshots).
 """
@@ -33,6 +41,7 @@ Exam §6: right to erasure. Exam §1: AUTO CDC (tombstones, snapshots).
 import base64
 import csv
 import hmac
+import io
 import json
 import os
 import subprocess
@@ -51,7 +60,14 @@ from generator.sources import load_sources  # noqa: E402
 S = "insurance_dev.silver_test"
 FILES = "dbfs:/Volumes/insurance_dev/silver_test/files"
 SCOPE = "silver-test"
-FIELDS = {name: list(t.fields) for name, t in load_sources().entities["life"].tables.items()}
+SOURCES = load_sources().entities
+# Domain -> prefix of its IDs and the standard name of its key.
+DOMAINS = {
+    "customers": ("CU", "customer_id"),
+    "policies": ("PO", "policy_id"),
+    "claims": ("CL", "claim_id"),
+    "payments": ("PA", "payment_id"),
+}
 LIFE = range(1, 61)  # 60 customers: enough to miss two and still have 95% of the keys
 
 for name in ("SPARK_REMOTE", "SPARK_CONNECT_MODE_ENABLED", "DATABRICKS_CLUSTER_ID"):
@@ -62,64 +78,90 @@ spark = DatabricksSession.builder.serverless(True).getOrCreate()
 # Building the files. The formats are those of the generator (generator/feeds.py).
 
 
-def customer_id(number: int) -> str:
-    return f"CU{number:07d}"
+def key(domain: str, number: int) -> str:
+    return f"{DOMAINS[domain][0]}{number:07d}"
 
 
-def life_customers(day: int, numbers: list[int], *, late: bool = False) -> tuple[str, str]:
+# The codes that differ per entity.
+CODES = {
+    "life": {"gender": "F", "product_code": "TL", "customers": "A", "policies": "A"}
+    | {"claims": "R", "payments": "D"},
+    "general": {"gender": 2, "product_code": 10, "customers": 1, "policies": 1}
+    | {"claims": 1, "payments": 1},
+}
+
+
+def record(entity: str, domain: str, number: int, **changes: object) -> dict:
+    """One source row with the field names of that source. Fields we do not need stay empty."""
+    codes = CODES[entity]
+    values = {
+        "customer_name": f"Test Person {number}",
+        "full_name": f"Test Person {number}",
+        "birth_date": "1980-01-01",
+        "gender": codes["gender"],
+        "city": "Jakarta",
+        "customer_id": key("customers", number),
+        "policy_id": key("policies", number),
+        "product_code": codes["product_code"],
+        "start_date": "2026-01-01",
+        "end_date": "2026-12-31",
+        "sum_insured": 1000000,
+        "premium_amount": 1500,
+        "loss_date": "2026-01-01",
+        "reported_date": "2026-01-01",
+        "claimed_amount": 1000,
+        "due_date": "2026-01-01",
+        "amount": 1500,
+        "updated_at": "2026-01-01T08:00:00.000000+00:00",
+        DOMAINS[domain][1]: key(domain, number),
+        "status": codes[domain],
+    } | changes
+    return {field: values.get(field) for field in SOURCES[entity].tables[domain].fields}
+
+
+def life_file(domain: str, day: int, numbers: list[int], suffix: str = "") -> tuple[str, str]:
     """One CSV snapshot file. Customer 1 moves on day 4 and customer 2 on day 5."""
     rows = []
     for number in numbers:
-        moved = (number == 1 and day >= 4) or (number == 2 and day >= 5)
-        row = dict.fromkeys(FIELDS["customers"], "")
-        row |= {
-            "customer_id": customer_id(number),
-            "full_name": f"Test Person {number}",
-            "birth_date": "1980-01-01",
-            "gender": "F",
-            "city": "Medan" if moved else "Jakarta",
-            "status": "A",
-            "updated_at": f"2026-01-{day if moved else 1:02d}T08:00:00.000000+00:00",
-        }
-        rows.append(row)
-    return csv_file("customers", day, rows, "_late" if late else "")
-
-
-def csv_file(domain: str, day: int, rows: list[dict], suffix: str = "") -> tuple[str, str]:
-    lines = [["snapshot_date", *FIELDS[domain]]]
-    lines += [[f"2026-01-{day:02d}", *row.values()] for row in rows]
-    with tempfile.TemporaryFile("w+", encoding="utf-8", newline="") as file:
-        csv.writer(file, lineterminator="\n").writerows(lines)
-        file.seek(0)
-        text = file.read()
+        moved = domain == "customers" and (number, day) in ((1, 4), (1, 5), (2, 5))
+        at = f"2026-01-{day:02d}T08:00:00.000000+00:00"
+        changes = {"city": "Medan", "updated_at": at} if moved else {}
+        rows.append(
+            {"snapshot_date": f"2026-01-{day:02d}", **record("life", domain, number, **changes)}
+        )
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, rows[0], lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(rows)
     path = f"life/{domain}/ingest_date=2026-01-{day:02d}/{domain}_202601{day:02d}{suffix}.csv"
-    return path, text
+    return path, buffer.getvalue()
 
 
-# Bronze has one flow per Life table, and Auto Loader fails on a folder that does not exist.
-def other_life_tables() -> list[tuple[str, str]]:
+def change(operation: str, domain: str, number: int, time: str, **changes: object) -> tuple:
+    """One CDC row of General, with its domain. `time` is a day and an hour.
+
+    A delete holds only the key.
+    """
+    day, hour = time.split()
+    at = f"2026-01-{day}T{hour}:00:00.000000+00:00"
+    data = record("general", domain, number, updated_at=at, **changes)
+    if operation == "D":
+        data = {DOMAINS[domain][1]: key(domain, number)}
+    return domain, json.dumps({"op": operation, "sequence_ts": at, "data": data}) + "\n"
+
+
+def general_files(day: int, changes: list[tuple]) -> list[tuple[str, str]]:
     files = []
-    for domain, status in (("policies", "A"), ("claims", "R"), ("payments", "D")):
-        row = dict.fromkeys(FIELDS[domain], "")
-        row |= {FIELDS[domain][0]: "X0000001", "status": status}
-        files.append(csv_file(domain, 1, [row]))
+    for domain in DOMAINS:
+        if lines := [line for name, line in changes if name == domain]:
+            folder = f"general/{domain}/ingest_date=2026-01-{day:02d}"
+            files.append((f"{folder}/{domain}_202601{day:02d}.jsonl", "".join(lines)))
     return files
 
 
-def change(operation: str, number: int, time: str, city: str = "Jakarta") -> str:
-    """One CDC row of General. `time` is a day and an hour. A delete holds only the key."""
-    data = {"customer_id": customer_id(number)}
-    day, hour = time.split()
-    at = f"2026-01-{day}T{hour}:00:00.000000+00:00"
-    if operation != "D":
-        data |= {"customer_name": f"Test Person {number}", "national_id": "", "gender": 2}
-        data |= {"birth_date": "1980-01-01", "city": city, "status": 1, "updated_at": at}
-    return json.dumps({"op": operation, "sequence_ts": at, "data": data}) + "\n"
-
-
-def general_customers(day: int, changes: list[str]) -> tuple[str, str]:
-    folder = f"general/customers/ingest_date=2026-01-{day:02d}"
-    return f"{folder}/customers_202601{day:02d}.jsonl", "".join(changes)
+# The same operation for the whole chain of some customers.
+def chain(operation: str, numbers: list[int], time: str) -> list[tuple]:
+    return [change(operation, domain, n, time) for domain in DOMAINS for n in numbers]
 
 
 # Running and checking.
@@ -152,52 +194,67 @@ def check(what: str, query: str, expected: list) -> None:
     print(f"ok     {what}: {found}")
 
 
-# How many current rows and versions each customer has, for the customers this test is about.
-def presence(entity: str, numbers: list[int]) -> str:
-    ids = ", ".join(f"({n}, '{customer_id(n)}')" for n in numbers)
-    table = f"{S}.{entity}_customers"
+# How many current rows, versions and open versions each number has in one silver table.
+def presence(entity: str, domain: str, numbers: list[int]) -> str:
+    ids = ", ".join(f"({n}, '{key(domain, n)}')" for n in numbers)
+    table, column = f"{S}.{entity}_{domain}", DOMAINS[domain][1]
     return f"""
-        SELECT n, (SELECT count(*) FROM {table} t WHERE t.customer_id = id) AS now,
-            (SELECT count(*) FROM {table}_history h WHERE h.customer_id = id) AS versions,
-            (SELECT count(*) FROM {table}_history h WHERE h.customer_id = id
+        SELECT n, (SELECT count(*) FROM {table} t WHERE t.{column} = id) AS now,
+            (SELECT count(*) FROM {table}_history h WHERE h.{column} = id) AS versions,
+            (SELECT count(*) FROM {table}_history h WHERE h.{column} = id
                 AND __END_AT IS NULL) AS open_versions
         FROM VALUES {ids} AS v(n, id) ORDER BY n"""
 
 
+# The same expectation for the customers, policies, claims and payments of a chain.
+def check_chain(what: str, entity: str, expected: dict[int, tuple[int, int, int]]) -> None:
+    rows = [(number, *counts) for number, counts in expected.items()]
+    for domain in DOMAINS:
+        check(f"{what} [{domain}]", presence(entity, domain, list(expected)), rows)
+
+
 def log_erasure(entity: str, number: int) -> None:
-    """Hash in Python: SQL refuses to store a value that was made with secret() (ADR 0003)."""
+    """Log the customer and their policy. Hash in Python: SQL refuses to store a value that was made
+    with secret() (ADR 0003).
+    """
     secret = json.loads(
         run("databricks", "secrets", "get-secret", SCOPE, "erasure-hmac-v1", "-o", "json")
     )["value"]
-    text = f"{entity}:customer:{customer_id(number)}"
-    digest = hmac.new(base64.b64decode(secret), text.encode(), "sha256").hexdigest().upper()
+    rows = []
+    for kind, domain in (("customer", "customers"), ("policy", "policies")):
+        text = f"{entity}:{kind}:{key(domain, number)}"
+        digest = hmac.new(base64.b64decode(secret), text.encode(), "sha256").hexdigest().upper()
+        rows.append(f"('ER{number}', '{entity}', '{kind}', '{digest}', 1, current_timestamp())")
     spark.sql(f"""INSERT INTO {S}.erasure_log
             (request_id, entity, key_kind, key_hash, key_version, requested_at)
-        VALUES ('ER{number}', '{entity}', 'customer', '{digest}', 1, current_timestamp())""")
+        VALUES {", ".join(rows)}""")
 
 
 def remove(entity: str, numbers: list[int]) -> None:
-    """Delete from bronze and silver, as the erasure job will do."""
-    ids = ", ".join(f"'{customer_id(n)}'" for n in numbers)
-    field = "payload:data.customer_id" if entity == "general" else "payload:customer_id"
-    for table in ("raw_events", "checked_events"):
-        spark.sql(f"""DELETE FROM {S}.{table} WHERE entity = '{entity}'
-            AND event_type = 'customers' AND {field}::string IN ({ids})""")
-    for table in (f"{entity}_customers", f"{entity}_customers_history"):
-        spark.sql(f"DELETE FROM {S}.{table} WHERE customer_id IN ({ids})")
+    """Delete the whole chains from bronze and silver, as the erasure job will do."""
+    data = "data." if entity == "general" else ""
+    for domain, (_, column) in DOMAINS.items():
+        ids = ", ".join(f"'{key(domain, n)}'" for n in numbers)
+        for table in ("raw_events", "checked_events"):
+            spark.sql(f"""DELETE FROM {S}.{table} WHERE entity = '{entity}'
+                AND event_type = '{domain}' AND payload:{data}{column}::string IN ({ids})""")
+        for table in (f"{entity}_{domain}", f"{entity}_{domain}_history"):
+            spark.sql(f"DELETE FROM {S}.{table} WHERE {column} IN ({ids})")
 
 
 def main() -> None:
+    there, closed, gone = (1, 1, 1), (0, 1, 0), (0, 0, 0)
+
     print("Step 1: first load")
-    first = [change("I", number, "01 08") for number in (1, 2, 3, 7, 8)]
-    deletes = [change("D", number, "02 10") for number in (2, 7, 8)]
-    files = [life_customers(1, LIFE), life_customers(2, LIFE), *other_life_tables()]
-    deliver_and_load([*files, general_customers(1, first), general_customers(2, deletes)])
-    check("Life 3 and 4 are there", presence("life", [3, 4]), [(3, 1, 1, 1), (4, 1, 1, 1)])
-    check(
-        "General 2, 7 and 8 are deleted, with a closed version",
-        presence("general", [1, 2, 3, 7, 8]),
-        [(1, 1, 1, 1), (2, 0, 1, 0), (3, 1, 1, 1), (7, 0, 1, 0), (8, 0, 1, 0)],
+    first = [*chain("I", [1, 3, 7, 8], "01 08"), change("I", "customers", 2, "01 08")]
+    deletes = [*chain("D", [7, 8], "02 10"), change("D", "customers", 2, "02 10")]
+    files = [life_file(domain, day, LIFE) for domain in DOMAINS for day in (1, 2)]
+    deliver_and_load([*files, *general_files(1, first), *general_files(2, deletes)])
+    check_chain("Life 3 and 4 are there", "life", {3: there, 4: there})
+    check_chain(
+        "General 7 and 8 are deleted, with a closed version",
+        "general",
+        {1: there, 3: there, 7: closed, 8: closed},
     )
 
     print("Step 2: erase Life 3 and General 7; remove Life 4 and General 8 without logging them")
@@ -205,36 +262,49 @@ def main() -> None:
     log_erasure("general", 7)
     remove("life", [3, 4])
     remove("general", [7, 8])
-    check("Life 3 and 4 are gone", presence("life", [3, 4]), [(3, 0, 0, 0), (4, 0, 0, 0)])
-    check("General 7 and 8 are gone", presence("general", [7, 8]), [(7, 0, 0, 0), (8, 0, 0, 0)])
+    check_chain("Life 3 and 4 are gone", "life", {3: gone, 4: gone})
+    check_chain("General 7 and 8 are gone", "general", {7: gone, 8: gone})
 
-    print("Step 3: late rows, half of Life day 4, and a complete day 5")
+    print("Step 3: late rows, half of the Life customers of day 4, and a complete day 5")
     remaining = [number for number in LIFE if number not in (3, 4)]  # the source deleted them
-    # Changed on day 1, before the deletes of day 2, but delivered on day 3. 5 is a new customer.
-    late = [change("U", number, "01 20", "Medan") for number in (2, 7, 8)]
-    files = [life_customers(3, remaining), life_customers(3, [3, 4], late=True)]
-    files += [life_customers(4, remaining[::2]), life_customers(5, remaining)]
-    deliver_and_load([*files, general_customers(3, [*late, change("I", 5, "03 08")])])
+    files = [life_file(domain, 3, remaining) for domain in DOMAINS]
+    files += [life_file(domain, 3, [3, 4], "_late") for domain in DOMAINS]
+    files += [life_file("customers", 4, remaining[::2]), life_file("customers", 5, remaining)]
+    # Changed on day 1, before the deletes of day 2, but delivered on day 3.
+    late = [*chain("U", [7, 8], "01 20"), change("U", "customers", 2, "01 20", city="Medan")]
+    # New on day 3: customer 5, and policy 9 of the erased customer 7 with its claim.
+    new = [change("I", "customers", 5, "03 08"), change("I", "claims", 9, "01 21")]
+    new += [change("I", "policies", 9, "01 21", customer_id=key("customers", 7))]
+    deliver_and_load([*files, *general_files(3, [*late, *new])])
     check(
         "the late rows passed the gate, so only silver can have stopped them",
-        f"""SELECT entity, count(*) FROM {S}.checked_events WHERE event_type = 'customers'
-            AND ingest_date = '2026-01-03' AND size(_quarantine_reasons) = 0
-            AND coalesce(payload:data.customer_id, payload:customer_id)::string IN
-                ('{customer_id(2)}', '{customer_id(3)}', '{customer_id(4)}', '{customer_id(7)}',
-                 '{customer_id(8)}') AND (entity = 'general' OR _file_path LIKE '%_late.csv')
+        f"""SELECT entity, count(*) FROM {S}.checked_events
+            WHERE ingest_date = '2026-01-03' AND size(_quarantine_reasons) = 0
+              AND (operation = 'U' OR _file_path LIKE '%_late.csv')
             GROUP BY entity ORDER BY entity""",
-        [("general", 3), ("life", 2)],
+        [("general", 9), ("life", 8)],
     )
+    check_chain(
+        "test 3, General: erased 7 stays out, control 8 is back",
+        "general",
+        {1: there, 3: there, 7: gone, 8: there},
+    )
+    check_chain("test 3, Life: erased 3 stays out, control 4 is back", "life", {3: gone, 4: there})
     check(
-        "test 3, General: 2 stays deleted, erased 7 stays out, control 8 is back",
-        presence("general", [1, 2, 3, 5, 7, 8]),
+        "test 3, General: deleted 2 stays out, new 5 is loaded",
+        presence("general", "customers", [2, 5]),
         # The late change of 2 is a real version from before the delete: history, but not current.
-        [(1, 1, 1, 1), (2, 0, 2, 0), (3, 1, 1, 1), (5, 1, 1, 1), (7, 0, 0, 0), (8, 1, 1, 1)],
+        [(2, 0, 2, 0), (5, 1, 1, 1)],
     )
     check(
-        "test 3, Life: erased 3 stays out, control 4 is back",
-        presence("life", [3, 4]),
-        [(3, 0, 0, 0), (4, 1, 1, 1)],
+        "known gap: the unknown policy 9 of erased customer 7 stays out",
+        presence("general", "policies", [9]),
+        [(9, *gone)],
+    )
+    check(
+        "known gap: but its claim comes through",
+        presence("general", "claims", [9]),
+        [(9, *there)],
     )
     check(
         "test 4: only Life day 4 is refused",
@@ -248,7 +318,8 @@ def main() -> None:
     check("test 4: Life waits at day 3, nobody is deleted", state, [(59, 0, "2026-01-03")])
 
     print("Step 4: the rest of day 4")
-    deliver_and_load([life_customers_rest(remaining[1::2])])
+    # The same day under another name: Auto Loader reads each path only once.
+    deliver_and_load([life_file("customers", 4, remaining[1::2], "_rest")])
     check(
         "test 4: Life loaded day 4 and then day 5",
         f"""SELECT customer_id, city, __START_AT::string, __END_AT::string
@@ -256,21 +327,15 @@ def main() -> None:
             (SELECT customer_id FROM {S}.life_customers_history WHERE __END_AT IS NOT NULL)
             ORDER BY customer_id, __START_AT""",
         [
-            (customer_id(1), "Jakarta", "2026-01-01", "2026-01-04"),
-            (customer_id(1), "Medan", "2026-01-04", None),
-            (customer_id(2), "Jakarta", "2026-01-01", "2026-01-05"),
-            (customer_id(2), "Medan", "2026-01-05", None),
+            (key("customers", 1), "Jakarta", "2026-01-01", "2026-01-04"),
+            (key("customers", 1), "Medan", "2026-01-04", None),
+            (key("customers", 2), "Jakarta", "2026-01-01", "2026-01-05"),
+            (key("customers", 2), "Medan", "2026-01-05", None),
         ],
     )
     check("test 4: still 59 current", f"SELECT count(*) FROM {S}.life_customers", [59])
-    check("the erased customer is still out", presence("life", [3]), [(3, 0, 0, 0)])
+    check_chain("the erased chain is still out", "life", {3: gone})
     print("All checks passed.")
-
-
-# The same day as the refused file, under another name: Auto Loader reads each path only once.
-def life_customers_rest(numbers: list[int]) -> tuple[str, str]:
-    path, text = life_customers(4, numbers)
-    return path.replace(".csv", "_rest.csv"), text
 
 
 if __name__ == "__main__":

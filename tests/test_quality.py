@@ -85,6 +85,33 @@ def test_warnings_are_not_quarantine_reasons():
     assert "rescued_data" in broken_rules_sql(QUALITY.rules, "warn", TABLES, CODES)
 
 
+# Proves that every field in a condition exists at each source that the rule checks. A misspelled
+# field in a VARIANT is null and gives no error, so the rule would never fire. A rule may name
+# several fields, because sources use other names: one of them must exist, and none may be unknown
+# to all.
+def test_rules_name_existing_source_fields():
+    sources = load_sources().entities
+    for rule in QUALITY.rules:
+        names = set(re.findall(r"{value\[(\w+)\]}", rule.condition))
+        covered = [t for t in TABLES if names and rule.covers(t)]
+        fields = [set(sources[t.entity].tables[t.domain].fields) for t in covered]
+        assert all(names & sent for sent in fields), rule.name
+        assert not names - set().union(*fields), rule.name
+
+
+# Proves the decision per column: negative amounts of policies and claims are warned about, and
+# those of payments are not, because they can be a reversal.
+def test_negative_amounts_are_decided_per_column():
+    rules = {name: rule for name, rule in RULES.items() if name.startswith("negative_")}
+    assert {name: (r.applies_to, r.action) for name, r in rules.items()} == {
+        "negative_sum_insured": ("policies", "warn"),
+        "negative_premium": ("policies", "warn"),
+        "negative_claimed_amount": ("claims", "warn"),
+        "negative_approved_amount": ("claims", "warn"),
+    }
+    assert "payload:data.contribution_amount" in rule_sql(rules["negative_premium"], TABLES, CODES)
+
+
 # Proves that a misspelled rule is refused. Otherwise it would never fire.
 def test_unknown_action_or_scope_is_rejected(raw):
     raw["rules"]["null_key"]["action"] = "fail"

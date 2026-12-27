@@ -27,7 +27,7 @@ tombstone_days: 7
 # long as the log has rows made with it. Without it, those people would silently come back.
 erasure_key_versions: [1]
 
-# The tables that silver builds now. The other tables below are designed, but not built yet.
+# The tables that silver builds now. claim_events, at the end of this file, is not built yet.
 enabled:
   - life_customers
   - syariah_customers
@@ -35,6 +35,12 @@ enabled:
   - life_policies
   - syariah_policies
   - general_policies
+  - life_claims
+  - syariah_claims
+  - general_claims
+  - life_payments
+  - syariah_payments
+  - general_payments
 
 domains:
   customers:

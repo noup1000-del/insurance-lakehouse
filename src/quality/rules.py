@@ -129,6 +129,17 @@ def _text_list(values: list[str]) -> str:
     return ", ".join(f"'{value}'" for value in values)
 
 
+class _SourceFields:
+    """Lets a condition name any source field, as {value[sum_insured]}."""
+
+    def __init__(self, table: SourceTable) -> None:
+        self.table = table
+
+    # str.format calls this for the part between the square brackets.
+    def __getitem__(self, field: str) -> str:
+        return self.table.value(field)
+
+
 def rule_sql(rule: Rule, tables: list[SourceTable], codes: Codes) -> str:
     """SQL that gives the rule's name for a bad row, and null for a good one.
 
@@ -145,6 +156,7 @@ def rule_sql(rule: Rule, tables: list[SourceTable], codes: Codes) -> str:
             status=table.value("status"),
             codes=_text_list(list(codes.status.get(table.entity, {}).get(table.domain, {}))),
             event_types=_text_list(codes.claim_event_types),
+            value=_SourceFields(table),
         )
         checks.append(f"({is_table(table)} AND ({condition}))")
     # IS DISTINCT FROM also holds for rows without an operation, such as snapshots

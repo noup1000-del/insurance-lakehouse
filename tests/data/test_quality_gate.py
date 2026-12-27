@@ -15,7 +15,7 @@ import pytest
 from reconciliation import count_differences
 
 from common.domains import load_domains
-from quality.rules import UNKNOWN_SOURCE
+from quality.rules import UNKNOWN_SOURCE, broken_rules_sql, load_codes, load_quality
 
 pytestmark = pytest.mark.data
 ROOT = Path(__file__).parents[2]
@@ -78,6 +78,41 @@ def test_no_snapshot_is_waiting(spark, names):
     days = spark.table(f"{names['bronze']}.snapshot_days")
     assert days.count() > 0
     assert days.where("NOT is_accepted").collect() == []
+
+
+# Proves in the real SQL that the warnings for negative amounts fire, for a number and for text, and
+# that a negative payment and a delete give none. The generator has no negative amounts, so the data
+# itself cannot show this.
+def test_negative_amounts_are_recognised(spark):
+    examples = [
+        ("life", "policies", None, '{"sum_insured": "-1.500", "premium_amount": "10"}'),
+        ("syariah", "policies", "U", '{"data": {"sum_insured": 10, "contribution_amount": -5}}'),
+        ("general", "policies", "U", '{"data": {"sum_insured": " -1 ", "premium_amount": "-2"}}'),
+        ("general", "policies", "U", '{"data": {"sum_insured": 0, "premium_amount": "1.500"}}'),
+        ("general", "claims", "U", '{"data": {"claimed_amount": -1, "approved_amount": null}}'),
+        ("life", "claims", None, '{"claimed_amount": "1", "approved_amount": "-1"}'),
+        ("general", "payments", "U", '{"data": {"amount": "-1.500"}}'),
+        ("general", "policies", "D", '{"data": {"policy_id": "PO1"}}'),
+    ]
+    expected = [
+        ["negative_sum_insured"],
+        ["negative_premium"],
+        ["negative_sum_insured", "negative_premium"],
+        [],
+        ["negative_claimed_amount"],
+        ["negative_approved_amount"],
+        [],
+        [],
+    ]
+    config = ROOT / "config"
+    rules = load_quality(config / "quality_rules.yml", TABLES).rules
+    codes = load_codes(config / "code_mappings.yml", TABLES)
+    rows = spark.createDataFrame(
+        [(i, *row) for i, row in enumerate(examples)],
+        "i INT, entity STRING, event_type STRING, operation STRING, json STRING",
+    ).selectExpr("*", "parse_json(json) AS payload", "null::string AS _rescued_data")
+    warnings = rows.selectExpr("i", f"{broken_rules_sql(rules, 'warn', TABLES, codes)} AS w")
+    assert [row.w for row in warnings.orderBy("i").collect()] == expected
 
 
 # What a leaked row looks like: a business key, an email address or a national ID with its value.

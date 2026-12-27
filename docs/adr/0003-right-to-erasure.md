@@ -91,6 +91,7 @@ A row held back at the source can arrive after the erasure. AUTO CDC normally bl
 
 - Silver leaves out rows whose customer or policy is in the erasure log. This filter is essential, not an extra safety. It applies to CDC and snapshots.
 - The job repeats the search for recent requests, so late rows also disappear from landing and bronze.
+- **That search must also find new policies of an erased customer**, log their hashes, and delete their claims and payments from every layer, silver included. Tested in [ADR 0005](0005-silver.md): silver blocks a late policy by its customer, but lets its claim through as long as the policy is not in the log.
 
 The markers for normal deletes are kept for a limited time, two days by default ([docs](https://docs.databricks.com/aws/en/ldp/developer/ldp-python-ref-apply-changes)). Our late rows can take three days, so silver sets this to seven days. This is also needed without erasure.
 
