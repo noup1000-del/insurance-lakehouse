@@ -16,7 +16,7 @@ rows to Python.
 Exam §3: expectations and quarantine.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -36,9 +36,14 @@ class Rule:
 
     name: str
     action: str
-    applies_to: str
+    applies_to: str | list[str]
     condition: str  # SQL that is true for a bad row
     deletes: bool = False  # also check CDC delete rows
+
+    @property
+    def scopes(self) -> list[str]:
+        """applies_to as a list, because config may give one name or several."""
+        return [self.applies_to] if isinstance(self.applies_to, str) else self.applies_to
 
     def covers(self, table: SourceTable) -> bool:
         """True if this rule checks that table: by domain name, by feed type, or because it checks
@@ -47,7 +52,7 @@ class Rule:
         groups = {"all", table.feed, table.domain}
         if table.feed in ("snapshot", "cdc"):
             groups.add("tables")
-        return self.applies_to in groups
+        return not groups.isdisjoint(self.scopes)
 
 
 @dataclass(frozen=True)
@@ -85,9 +90,13 @@ def parse_quality(raw: dict[str, Any], tables: list[SourceTable]) -> QualityConf
     for rule in rules:
         if rule.action not in ACTIONS:
             raise ValueError(f"{rule.name}: action must be one of {ACTIONS}, got {rule.action!r}")
-        # A rule that matches nothing would never fire, and nobody would notice.
-        if not any(rule.covers(table) for table in tables):
-            raise ValueError(f"{rule.name}: applies_to {rule.applies_to!r} matches no table")
+        # A name that matches nothing would never fire, and nobody would notice. Each name is
+        # checked by itself, or one good name in a list would hide a misspelled one.
+        for scope in rule.scopes:
+            if not any(replace(rule, applies_to=scope).covers(table) for table in tables):
+                raise ValueError(f"{rule.name}: applies_to {scope!r} matches no table")
+        if not rule.scopes:
+            raise ValueError(f"{rule.name}: applies_to is empty")
     snapshots = raw["snapshots"]
     if not 0 < snapshots["min_key_share"] <= 1:
         raise ValueError("min_key_share must be above 0 and at most 1")
@@ -130,7 +139,7 @@ def _text_list(values: list[str]) -> str:
 
 
 class _SourceFields:
-    """Lets a condition name any source field, as {value[sum_insured]}."""
+    """Lets a condition name any source field, as {value[sum_insured]} or a nested path."""
 
     def __init__(self, table: SourceTable) -> None:
         self.table = table

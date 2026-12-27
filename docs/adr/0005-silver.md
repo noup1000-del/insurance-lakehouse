@@ -1,6 +1,6 @@
 # ADR 0005: Silver with typed tables and history
 
-- **Status:** Accepted. Built: the twelve tables with their history, and `conversion_failures`. Not built yet: `claim_events`
+- **Status:** Accepted, and built: the twelve tables with their history, `claim_events` and `conversion_failures`
 - **Date:** 2026-12-26
 
 ## Context
@@ -15,7 +15,7 @@ Silver turns the checked rows of twelve source tables into typed tables with sta
 |---|---|---|
 | `silver.<entity>_<domain>` | Current state (SCD1) | AUTO CDC |
 | `silver.<entity>_<domain>_history` | Every version (SCD2) | AUTO CDC |
-| `silver.claim_events` | One row per event, all entities | AUTO CDC on `event_id` (SCD1), which removes duplicates |
+| `silver.claim_events` | One row per event, all entities | AUTO CDC on `event_id` (SCD1), see section 6 |
 
 Entities stay in separate tables, so that access can be granted per entity (ADR 0001). Columns, types and renamed fields are in `config/silver.yml`, codes in `config/code_mappings.yml`.
 
@@ -68,9 +68,21 @@ A change in only `loyalty_tier` or `updated_at` updates the current version and 
 
 Every flow leaves out the keys in `governance.erasure_log` with a left anti join on the keyed hash ([ADR 0003](0003-right-to-erasure.md)), from the first version on.
 
+### 6. Claim events: one table, without history
+
+All entities send events in the same format, so they share one table with an `entity` column. Access per entity then needs a row filter, as in gold.
+
+| Choice | Why |
+|---|---|
+| AUTO CDC on `event_id`, not `dropDuplicates()` | `dropDuplicates()` keeps every ID in the state of the stream, or needs a watermark and then drops very late events. AUTO CDC compares with the table itself |
+| Current state only | An event never changes. The history of a claim is in `<entity>_claims_history` |
+| Order by load time, not by `event_ts` | AUTO CDC [does not support an empty sequence](https://docs.databricks.com/aws/en/ldp/cdc), and an `event_ts` that cannot be read becomes null. The order does not matter, because copies of an event are the same |
+| `entity` from the landing folder, not from the payload | A source cannot write into the rows of another entity |
+| Blocked by policy ID | An event does not hold the customer, just like a claim ([ADR 0003](0003-right-to-erasure.md), section 5) |
+
 ## Consequences
 
-- 25 tables in one pipeline. We start with one table per feed type, to measure run time and quota.
+- 26 silver tables in one pipeline: 12 current, 12 with history, `claim_events` and `conversion_failures`.
 - The history of Life starts at a date and that of the other entities at a timestamp. Gold makes them the same.
 - A rejected last change leaves a record out of date until it is released from quarantine (ADR 0004).
 - Silver cannot run without the erasure log and its secret.
@@ -85,7 +97,7 @@ Every flow leaves out the keys in `governance.erasure_log` with a left anti join
 
 ## Test results
 
-Tested in dev on 2026-12-27 with the 30 days of all twelve tables. The expected tables were calculated in Python from the generator's own data, without the rejected rows ([test](../../tests/data/test_silver_tables.py)).
+Tested in dev on 2026-12-27 with the 30 days of all twelve tables and the claim events. The expected tables were calculated in Python from the generator's own data, without the rejected rows ([test](../../tests/data/test_silver_tables.py)).
 
 | Test | Result |
 |---|---|
@@ -94,7 +106,8 @@ Tested in dev on 2026-12-27 with the 30 days of all twelve tables. The expected 
 | 5. Final state | **Equal**, for the current rows and for every version with its start and end: see the table below |
 | Amounts | **No failures.** The change of General from `1500000` to `1.500.000` on day 15 gave no extra versions |
 | Full refresh of `checked_events` | The CDC flows read all rows again, and **every table stayed the same** |
-| `conversion_failures` | The checked rows equal the landing files minus the rejected rows, per day and column, for all twelve tables. No failures, as the manifest says |
+| Claim events | **Equal:** 2,141 events, of which 711 for Life, 831 for Syariah and 599 for General. The 51 duplicates are gone, and the 28 unknown events are in quarantine |
+| `conversion_failures` | The checked rows equal the landing files minus the rejected rows, per day and column, for all twelve tables and the events. No failures, as the manifest says |
 | SQL snapshot flow on a Python temporary view | **Works.** A temporary flow loaded three Life days in order, with a date as `__START_AT` and no false deletes |
 
 | Current rows / versions | Life | Syariah | General |

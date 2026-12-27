@@ -91,6 +91,8 @@ def test_negative_amounts_are_recognised(spark):
         ("general", "policies", "U", '{"data": {"sum_insured": 0, "premium_amount": "1.500"}}'),
         ("general", "claims", "U", '{"data": {"claimed_amount": -1, "approved_amount": null}}'),
         ("life", "claims", None, '{"claimed_amount": "1", "approved_amount": "-1"}'),
+        ("life", "claim_events", None, '{"claim": {"amounts": {"claimed": -1, "approved": "-2"}}}'),
+        ("life", "claim_events", None, '{"claim": {"amounts": {"claimed": 1, "approved": 0}}}'),
         ("general", "payments", "U", '{"data": {"amount": "-1.500"}}'),
         ("general", "policies", "D", '{"data": {"policy_id": "PO1"}}'),
     ]
@@ -101,6 +103,8 @@ def test_negative_amounts_are_recognised(spark):
         [],
         ["negative_claimed_amount"],
         ["negative_approved_amount"],
+        ["negative_claimed_amount", "negative_approved_amount"],
+        [],
         [],
         [],
     ]

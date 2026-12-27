@@ -51,7 +51,7 @@ The rules are in `config/quality_rules.yml`. Each rule has a name, a condition a
 | Erasure request without a customer ID | Quarantine |
 | Row could not be parsed (`_corrupt_record`) | Quarantine |
 | Values were rescued (`_rescued_data`) | Warn: load and count |
-| Negative sum insured, premium, claimed or approved amount | Warn: valid notation, but suspicious |
+| Negative sum insured, premium, claimed or approved amount (also in claim events) | Warn: valid notation, but suspicious |
 | Negative payment | Not a quality fault: it can be a legitimate reversal |
 | Exact duplicate | Not a quality fault: silver removes it |
 | Late row | Not a quality fault: AUTO CDC orders it |

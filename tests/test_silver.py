@@ -17,6 +17,7 @@ from silver.tables import (
     AMOUNT,
     SilverColumn,
     conversion_failures_sql,
+    erasure_hash,
     load_silver,
     parse_silver,
     snapshot_flows_sql,
@@ -113,9 +114,37 @@ def test_untracked_columns_exist_in_the_table():
 
 # Proves that the hash is made from the same text as in the erasure log: entity, kind and ID.
 def test_erasure_hash_has_entity_and_kind():
-    sql = tables("general_customers")["general_customers"].erasure_hash("scope", 2)
+    sql = erasure_hash(tables("general_customers")["general_customers"], "scope", 2)
     assert "secret('scope', 'erasure-hmac-v2')" in sql
     assert "concat('general:customer:', customer_id)" in sql
+
+
+# Proves the design of the event table: one SQL for all entities, where the entity of the row comes
+# from the folder and is part of the hash. Without the entity, an erasure at Life would also block
+# the same policy ID at General.
+def test_event_table_holds_all_entities():
+    (events,) = load_silver(CONFIG, SOURCES).events
+    assert (events.name, events.key) == ("claim_events", "event_id")
+    assert events.entities == ["life", "syariah", "general"]
+    assert events.select_list[0] == "entity"
+    assert "payload:claim.policy_id::string AS policy_id" in events.select_list
+    assert "event_type = 'claim_events' AND size(_quarantine_reasons) = 0" in events.good_rows
+    assert "concat(entity, ':policy:', policy_id)" in erasure_hash(events, "scope", 1)
+
+
+# Proves that the sequence can never be null, which AUTO CDC does not support. event_ts can be: a
+# time that cannot be read becomes null.
+def test_event_sequence_is_the_load_time():
+    (events,) = load_silver(CONFIG, SOURCES).events
+    assert events.select_list[-1] == "_ingested_at AS _sequence_ts"
+
+
+# Proves that a feed that domains.yml does not know is refused, not silently built empty.
+def test_unknown_event_feed_is_refused():
+    raw = read("silver.yml")
+    raw["events"]["claim_event"] = raw["events"].pop("claim_events")
+    with pytest.raises(ValueError, match="'claim_event' is no event feed"):
+        parse_silver(raw, read("code_mappings.yml"), SOURCES)
 
 
 # Proves that a typing error in `enabled` is refused. Otherwise a table would silently be missing.

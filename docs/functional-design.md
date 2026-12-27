@@ -2,7 +2,7 @@
 
 What the system does and for whom. How it is built: [technical design](technical-design.md).
 
-**Status:** landing, bronze and the quality gate work in dev. Everything marked *planned* does not exist yet.
+**Status:** landing, bronze, the quality gate and silver work in dev. Everything marked *planned* does not exist yet.
 
 ## Purpose
 
@@ -33,7 +33,7 @@ Every entity delivers customers, policies, claims and payments once a day.
 | Landing | The source files, unchanged |
 | Bronze | Every source row as received, in one table |
 | Quality gate | Good rows for silver; rejected rows in quarantine with all reasons |
-| Silver *(planned)* | Standard names, types and codes per entity, with current state and history |
+| Silver | Standard names, types and codes per entity, with current state and history, and the claim events of all entities in one table |
 | Gold *(planned)* | One star schema for all entities, and KPIs |
 
 ## Business rules
@@ -42,9 +42,9 @@ Every entity delivers customers, policies, claims and payments once a day.
 |---|---|
 | Erasure *(planned)* | An erased customer disappears from every layer, with their policies, claims and payments, and never comes back ([ADR 0003](adr/0003-right-to-erasure.md)) |
 | Quarantine | A row with a missing key, an unknown code or damaged text never reaches silver and is never thrown away ([ADR 0004](adr/0004-quarantine-and-snapshots.md)) |
-| Late rows *(planned)* | The time of the change at the source counts, not the time of arrival ([ADR 0005](adr/0005-silver.md)) |
-| Snapshot gaps *(planned)* | A Life record that is missing for up to three days keeps its last good version; after that it counts as deleted ([ADR 0004](adr/0004-quarantine-and-snapshots.md)) |
-| Incomplete snapshot | A day with less than 95% of the previous day's keys is refused and raises an alert; silver will wait for it ([ADR 0004](adr/0004-quarantine-and-snapshots.md)) |
+| Late rows | The time of the change at the source counts, not the time of arrival ([ADR 0005](adr/0005-silver.md)) |
+| Snapshot gaps | A Life record that is missing for up to three days keeps its last good version; after that it counts as deleted ([ADR 0004](adr/0004-quarantine-and-snapshots.md)) |
+| Incomplete snapshot | A day with less than 95% of the previous day's keys is refused and raises an alert; silver waits for it ([ADR 0004](adr/0004-quarantine-and-snapshots.md)) |
 
 ## Out of scope
 
