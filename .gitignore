@@ -11,3 +11,5 @@ __pycache__/
 CLAUDE.local.md
 # Installed Databricks skills for Claude Code
 /.claude/skills/
+# Settings of the editor on one machine
+.vscode/

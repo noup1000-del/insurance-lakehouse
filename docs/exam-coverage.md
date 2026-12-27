@@ -30,17 +30,17 @@ All 45 objectives of the guide have a row below. Compared line by line with the 
 
 ## Order of work
 
-Every objective that is not covered belongs to one package.
+Every open objective that Free Edition can run belongs to one package. We build them in this order.
 
 | Package | Objectives | Count | Waits for |
 |---|---|---|---|
 | 1. Daily job and monitoring | §1 jobs, control flow, compute; all of §4; §8 job repair | 9 | - |
-| 2. Governance | All of §6 and §7 | 7 | The erasure job waits for the VACUUM check |
-| 3. Prod deploy | §8 CI/CD and Git folders | 1 | The VACUUM check, from 2027-01-02 |
-| 4. Performance | §5 managed tables, table features, Change Data Feed, query profile; §9 table layout | 5 | - |
+| 2. Cost and performance, on dev data | All of §5, of which caching and partitioning are exercises; §9 table layout | 7 | - |
+| 3. Governance | All of §6 and §7 | 7 | The erasure job waits for the VACUUM check |
+| 4. Prod deploy | §8 CI/CD and Git folders | 1 | The VACUUM check, from 2027-01-02 |
 | 5. Silver and gold extras | §1 test functions; §3 AI functions | 2 | - |
 | 6. Sharing and federation | §2 OpenSharing, federation | 2 | - |
-| 7. Exercises | §1 libraries, UDFs, Structured Streaming (2); §2 formats; §5 caching, partitioning; §8 Spark UI | 8 | - |
+| 7. Other exercises | §1 libraries, UDFs, Structured Streaming (2); §2 formats; §8 Spark UI | 6 | - |
 
 ## §1 Developing code with Python and SQL (23%)
 
@@ -55,7 +55,7 @@ Every objective that is not covered belongs to one package.
 | AUTO CDC, SCD type 1 and 2 | [entity_tables.py](../src/silver/transformations/entity_tables.py); from snapshots in [snapshot_tables.sql](../src/silver/transformations/snapshot_tables.sql); removing duplicate events with `claim_events`; [ADR 0005](adr/0005-silver.md) | covered |
 | Structured Streaming or declarative pipelines | `exercises/streaming-state` | exercise |
 | If/Else and For Each in jobs | Daily job: For Each entity, run the checks; If/Else on refused snapshots | planned |
-| Compute, environments, performance mode, retries | Daily job: performance mode and retries. Erasure job: serverless environment, no automatic retries. [views.yml](../resources/views.yml) already has an environment. High memory *(check)* | planned |
+| Compute, environments, performance mode, retries | Daily job: performance mode and retries. Erasure job: serverless environment, no automatic retries. [views.yml](../resources/views.yml) already has an environment. High memory exists [only for notebook tasks](https://docs.databricks.com/aws/en/jobs/run-serverless-jobs), which we do not use *(check)* | planned |
 | Tests with `assertDataFrameEqual`, `assertSchemaEqual`, `transform` | Gold transformations. Unit and integration [tests](../tests/) exist, but use plain pytest so far | planned |
 | Watermarks, output modes, `foreachBatch`, checkpoints | `exercises/streaming-state` | exercise |
 
@@ -129,7 +129,7 @@ Every objective that is not covered belongs to one package.
 | Objective | Where | Status |
 |---|---|---|
 | Spark UI, logs, system tables, query profile | `exercises/diagnostics`. Spark UI and cluster logs need classic compute | exercise |
-| Job repair and parameter overrides | Daily job: a day as parameter, one failed entity repaired | planned |
+| Job repair and parameter overrides | Daily job: a failed check repaired with another parameter value. A repair runs the whole For Each task again, [not one iteration](https://docs.databricks.com/aws/en/jobs/repair-job-failures) | planned |
 | Declarative Automation Bundles | [databricks.yml](../databricks.yml), [resources](../resources/) | covered |
 | CI/CD with Git folders | [Checks](../.github/workflows/checks.yml) and [bundle validate](../.github/workflows/validate.yml) as a service principal on each pull request, and why OIDC is preferred ([ADR 0007](adr/0007-ci-cd.md)). Still to do: GitHub Actions deploys the bundle; try a Git folder next to it | planned |
 
