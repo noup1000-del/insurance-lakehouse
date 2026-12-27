@@ -84,7 +84,7 @@ insurance-lakehouse/
 
 ## Roadmap
 - **Phase 1, core pipeline:** naming conventions and catalog setup → data generator → multiplex bronze → expectations and quarantine → silver fan-out and AUTO CDC SCD2 → gold star schema and KPI materialized views
-- **Phase 2, production readiness:** bundles with dev/prod, GitHub Actions (tests and validate on PR, deploy on merge), unit and data tests, Lakeflow Jobs
+- **Phase 2, production readiness:** bundles with dev/prod, GitHub Actions (tests and validate on PR, prod deploy started by hand: ADR 0007), unit and data tests, Lakeflow Jobs
 - **Phase 3, governance:** tags, masks, row filters, right to erasure, lineage
 - **Phase 4, performance and interop:** liquid clustering with before/after profiles, cost views, Delta sink, UniForm/Iceberg
 - **Phase 4b, migration scenario:** a legacy star schema (Postgres or exported files) with SCD2 history → initial load and key mapping → reconciliation → metric views → PK/FK and unknown members

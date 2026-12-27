@@ -24,6 +24,13 @@ dev = [
 # This is not a library that gets installed; the code is used from this folder.
 package = false
 
+# Always lock against public PyPI. Without this, uv takes the index from the settings of the machine
+# (a Databricks terminal has an internal proxy) and writes its address into uv.lock. GitHub can't
+# reach that address, so every check would fail.
+[[tool.uv.index]]
+url = "https://pypi.org/simple"
+default = true  # replaces the default index of the machine, instead of being added to it
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"
