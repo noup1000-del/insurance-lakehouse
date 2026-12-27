@@ -1,0 +1,77 @@
+# Tests 3 and 4 of ADR 0005 with prepared data, separate from the main bundle.
+#
+# Place in the flow: none. It runs the real code of src/ and config/, but with its own schemas, landing
+# volume and secret scope. So it tests the real pipeline, and nothing here can change the lakehouse.
+# run_experiment.py explains the steps. The options are explained in ../../databricks.yml and
+# ../../resources/pipelines.yml.
+bundle:
+  name: silver-experiment
+
+# The code is outside this folder. A bundle may only use files that it syncs, so both folders are
+# listed here. The deployed files then start at the folder that all paths share: the root of the repo.
+# Exam §8: Declarative Automation Bundles (sync paths).
+sync:
+  paths:
+    - ../../src
+    - ../../config
+    - .
+
+# scripts/setup_erasure.py reads these names too, so that it can create the log and the key here.
+variables:
+  catalog:
+    default: insurance_dev
+  governance_schema:
+    default: silver_test
+  secret_scope:
+    default: silver-test
+
+experimental:
+  # Without this, development mode would add dev_<user>_ to the schema names.
+  skip_name_prefix_for_schema: true
+
+targets:
+  dev:
+    default: true
+    mode: development
+
+resources:
+  schemas:
+    # Bronze, silver and the erasure log together: their table names do not clash.
+    test:
+      name: ${var.governance_schema}
+      catalog_name: ${var.catalog}
+      comment: Throwaway schema for the silver tests of ADR 0005
+    # Quarantine needs its own schema, because its tables have the same names as those in silver.
+    quarantine:
+      name: silver_test_quarantine
+      catalog_name: ${var.catalog}
+      comment: Throwaway schema for the silver tests of ADR 0005
+  volumes:
+    files:
+      name: files
+      catalog_name: ${var.catalog}
+      schema_name: ${resources.schemas.test.name}
+      volume_type: MANAGED
+  pipelines:
+    silver_test:
+      name: silver_test
+      catalog: ${var.catalog}
+      schema: ${resources.schemas.test.name}
+      serverless: true
+      continuous: false
+      root_path: ../../src
+      libraries:
+        - glob:
+            include: ../../src/bronze/**
+        - glob:
+            include: ../../src/quality/**
+        - glob:
+            include: ../../src/silver/**
+      configuration:
+        insurance.landing_path: /Volumes/${var.catalog}/${resources.schemas.test.name}/${resources.volumes.files.name}
+        insurance.bronze_schema: ${resources.schemas.test.name}
+        insurance.quarantine_schema: ${resources.schemas.quarantine.name}
+        insurance.silver_schema: ${resources.schemas.test.name}
+        insurance.governance_schema: ${resources.schemas.test.name}
+        insurance.secret_scope: ${var.secret_scope}
+        insurance.config_path: ${workspace.file_path}/config

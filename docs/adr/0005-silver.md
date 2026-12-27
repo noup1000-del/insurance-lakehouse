@@ -80,7 +80,15 @@ Tested in dev on 2026-12-27 with the 30 days of `general_customers` and `life_cu
 | `conversion_failures` | The checked rows equal the landing files minus the rejected rows, per day and column, for General and Life. No failures, as the manifest says |
 | SQL snapshot flow on a Python temporary view | **Works.** A temporary flow loaded three Life days in order, with a date as `__START_AT` and no false deletes |
 
-Tests 3 and 4 are still open. They need prepared data.
+Tests 3 and 4 need prepared data. They ran on the same day with the real pipeline code, in schemas of their own ([experiments/silver](../../experiments/silver)):
+
+| Test | Result |
+|---|---|
+| 3. Late row after a delete | **Stays out** of the current table. In the history it becomes a closed version, from before the delete |
+| 3. Late row of an erased customer | **Stays out** of all four tables of General and Life |
+| 3. Control: wiped in the same way, but not in the erasure log | **Comes back**, in both. So the filter on the erasure log does the work, not the tombstone |
+| 3. Same customer ID in another entity | Not affected by the erasure |
+| 4. Life at a refused day | **Waits**, and does not jump to the complete day after it. General continues. After the missing rows arrived, both days were loaded in order, without false deletes |
 
 ## References
 
