@@ -17,6 +17,7 @@ from functools import cache
 from pathlib import Path
 
 import pytest
+from amount_cases import AMOUNTS
 from reconciliation import count_differences
 
 from common.domains import load_domains
@@ -31,17 +32,39 @@ OUTPUT = ROOT / "generator" / "output"
 SOURCES = load_domains(ROOT / "config" / "domains.yml")
 TABLES = load_silver(ROOT / "config", SOURCES).tables
 REJECTED = {"null_key", "invalid_code", "invalid_utf8"}
-# Columns of customers whose change adds a version, and their names in the generator.
+# Per domain: the columns whose change adds a version, and their names in the generator. Columns
+# that one entity does not have are skipped for that entity.
 TRACKED = {
-    "customer_name": "name",
-    "national_id": "national_id",
-    "birth_date": "birth_date",
-    "gender": "gender",
-    "email": "email",
-    "phone": "phone",
-    "city": "city",
-    "status": "status",
+    "customers": {
+        "customer_name": "name",
+        "national_id": "national_id",
+        "birth_date": "birth_date",
+        "gender": "gender",
+        "email": "email",
+        "phone": "phone",
+        "city": "city",
+        "status": "status",
+    },
+    "policies": {
+        "customer_id": "customer_id",
+        "product": "product",
+        "status": "status",
+        "start_date": "start_date",
+        "end_date": "end_date",
+        "sum_insured": "sum_insured",
+        "premium_amount": "price",
+        "fund_code": "fund_code",
+        "tabarru_flag": "tabarru_flag",
+        "vehicle_plate": "vehicle_plate",
+        "property_address": "property_address",
+    },
 }
+
+
+# {standard name: generator name} of the tracked columns that this table really has.
+def tracked(table):
+    names = {column.name for column in table.columns}
+    return {name: field for name, field in TRACKED[table.source.domain].items() if name in names}
 
 
 @pytest.fixture(scope="session")
@@ -61,18 +84,31 @@ def as_text(timestamp):
     return timestamp.replace(tzinfo=None).isoformat(timespec="microseconds")
 
 
-def expected_cdc_history(entity):
-    """All versions per customer, as [start, end, tracked values, updated_at].
+# Kept between tests, because simulating 30 days takes a few seconds.
+@cache
+def simulated_days(entity):
+    return list(simulate(load_config(), entity))
+
+
+# The values of one record as text, as SQL shows them.
+def as_values(record, fields):
+    values = (getattr(record, field) for field in fields)
+    return tuple(None if value is None else str(value) for value in values)
+
+
+def expected_cdc_history(table):
+    """All versions per key, as [start, end, tracked values, updated_at].
 
     The generator gives the changes in the right order and without duplicates. AUTO CDC gets them
     late and duplicated, and must arrive at the same result.
     """
-    rejected = {(e["record_key"], e["sequence"][:26]) for e in rejected_rows(entity, "customers")}
+    entity, domain, fields = table.source.entity, table.source.domain, tracked(table).values()
+    rejected = {(e["record_key"], e["sequence"][:26]) for e in rejected_rows(entity, domain)}
     history = defaultdict(list)
-    for day in simulate(load_config(), entity):
+    for day in simulated_days(entity):
         for change in day.changes:
             key, at = change.record.id, as_text(change.sequence_ts)
-            if change.domain != "customers" or (key, at) in rejected:
+            if change.domain != domain or (key, at) in rejected:
                 continue
             versions = history[key]
             is_open = versions and versions[-1][1] is None
@@ -80,7 +116,7 @@ def expected_cdc_history(entity):
                 if is_open:
                     versions[-1][1] = at
                 continue
-            values = tuple(str(getattr(change.record, field)) for field in TRACKED.values())
+            values = as_values(change.record, fields)
             if is_open and versions[-1][2] == values:
                 versions[-1][3] = at  # only updated_at changed: no new version
                 continue
@@ -90,17 +126,18 @@ def expected_cdc_history(entity):
     return history
 
 
-def expected_snapshot_history(entity):
+def expected_snapshot_history(table):
     """The same for a snapshot feed, where start and end are snapshot days (ADR 0004).
 
-    A customer without a good row keeps the last good one for `gap_days`, and is then deleted. This
+    A record without a good row keeps the last good one for `gap_days`, and is then deleted. This
     follows the rules of the ADR in plain Python, without the SQL of the pipeline.
     """
-    rejected = {(e["record_key"], e["sequence"]) for e in rejected_rows(entity, "customers")}
+    entity, domain, fields = table.source.entity, table.source.domain, tracked(table).values()
+    rejected = {(e["record_key"], e["sequence"]) for e in rejected_rows(entity, domain)}
     gap = timedelta(days=load_quality(ROOT / "config" / "quality_rules.yml", SOURCES).gap_days)
     history, last_good = defaultdict(list), {}
-    for day in simulate(load_config(), entity):
-        for key, record in day.tables["customers"].items():
+    for day in simulated_days(entity):
+        for key, record in day.tables[domain].items():
             if (key, str(day.date)) not in rejected:
                 last_good[key] = (day.date, record)
         for key, (seen, record) in last_good.items():
@@ -110,7 +147,7 @@ def expected_snapshot_history(entity):
                 if is_open:
                     versions[-1][1] = str(day.date)
                 continue
-            values = tuple(str(getattr(record, field)) for field in TRACKED.values())
+            values = as_values(record, fields)
             if is_open and versions[-1][2] == values:
                 versions[-1][3] = as_text(record.updated_at)
                 continue
@@ -120,33 +157,38 @@ def expected_snapshot_history(entity):
     return history
 
 
-# Kept between tests, because simulating 30 days takes a few seconds.
-@cache
-def expected_history(feed, entity):
+def expected_history(table):
     feeds = {"cdc": expected_cdc_history, "snapshot": expected_snapshot_history}
-    return feeds[feed](entity)
+    return feeds[table.source.feed](table)
 
 
 def text_sql(column):
     return f"date_format({column}, \"yyyy-MM-dd'T'HH:mm:ss.SSSSSS\")"
 
 
-CUSTOMERS = [table for table in TABLES if table.source.domain == "customers"]
-each_customer_table = pytest.mark.parametrize("table", CUSTOMERS, ids=lambda table: table.name)
+each_table = pytest.mark.parametrize("table", TABLES, ids=lambda table: table.name)
+
+
+# Proves that the comparisons below leave out no column: a new column in config/silver.yml must be
+# added to TRACKED, or it would never be checked.
+@each_table
+def test_every_column_is_compared(table):
+    compared = {table.key, *tracked(table), *table.untracked}
+    assert compared == {column.name for column in table.columns}
 
 
 # Proves at once: exact duplicates leave no trace, late rows end up in their right place, deletes
 # close the record, and a change in only updated_at adds no version. For snapshots also that a
 # rejected row is not taken for a delete.
-@each_customer_table
+@each_table
 def test_history_equals_the_clean_changes(spark, silver, table):
-    history = expected_history(table.source.feed, table.source.entity)
+    history = expected_history(table)
     expected = {(key, *version) for key, rows in history.items() for version in rows}
     # The period is a time for CDC and a day for snapshots.
     period = text_sql if table.source.feed == "cdc" else "{}::string".format
     found = spark.sql(f"""
-        SELECT customer_id, {period("__START_AT")}, {period("__END_AT")},
-            {", ".join(f"{name}::string" for name in TRACKED)}, {text_sql("updated_at")}
+        SELECT {table.key}, {period("__START_AT")}, {period("__END_AT")},
+            {", ".join(f"{name}::string" for name in tracked(table))}, {text_sql("updated_at")}
         FROM {silver}.{table.name}_history""").collect()
     rows = [(r[0], r[1], r[2], tuple(r[3:-1]), r[-1]) for r in found]
     assert len(rows) == len(set(rows)), "the same version is stored twice"
@@ -156,24 +198,24 @@ def test_history_equals_the_clean_changes(spark, silver, table):
         f"{len(missing)} missing {sorted(r[:3] for r in missing)[:5]}, "
         f"{len(extra)} extra {sorted(r[:3] for r in extra)[:5]}"
     )
-    print(f"{len(rows)} versions of {len(history)} customers match")
+    print(f"{len(rows)} versions of {len(history)} keys match in {table.name}")
 
 
 # Proves that the current table holds exactly the open versions of the history: one row per key, and
-# no deleted customers.
-@each_customer_table
+# no deleted records.
+@each_table
 def test_current_rows_equal_the_clean_state(spark, silver, table):
-    history = expected_history(table.source.feed, table.source.entity)
+    history = expected_history(table)
     expected = {(k, v[-1][2], v[-1][3]) for k, v in history.items() if v[-1][1] is None}
     found = spark.sql(f"""
-        SELECT customer_id, {", ".join(f"{name}::string" for name in TRACKED)},
+        SELECT {table.key}, {", ".join(f"{name}::string" for name in tracked(table))},
             {text_sql("updated_at")}
         FROM {silver}.{table.name}""").collect()
     rows = [(r[0], tuple(r[1:-1]), r[-1]) for r in found]
-    assert len(rows) == len({r[0] for r in rows}), "a customer has more than one current row"
+    assert len(rows) == len({r[0] for r in rows}), "a key has more than one current row"
     differences = {r[0] for r in set(rows) ^ expected}
-    assert not differences, f"{len(differences)} customers differ: {sorted(differences)[:5]}"
-    print(f"{len(rows)} current customers match")
+    assert not differences, f"{len(differences)} keys differ: {sorted(differences)[:5]}"
+    print(f"{len(rows)} current rows match in {table.name}")
 
 
 # Proves that the column that was new on day 10 arrived for every current customer. It is not in the
@@ -230,3 +272,25 @@ def test_conversion_failures_are_recognised(spark):
             f"SELECT raw FROM VALUES ('{good}'), ('{bad}'), (NULL) AS t(raw) WHERE {column.failed}"
         )
         assert [r.raw for r in spark.sql(sql).collect()] == [bad], kind
+
+
+# Proves the amount rule on Databricks, with the same cases as the unit test: the right value, and
+# counted as a failure exactly when the text is refused.
+def test_amount_rule(spark):
+    column = SilverColumn("value", "amount", "raw")
+    values = ", ".join(f"('{text}')" for text in AMOUNTS)
+    sql = f"SELECT raw, {column.sql}, {column.failed} FROM VALUES {values} AS t(raw)"
+    found = {
+        raw: (None if v is None else int(v), failed) for raw, v, failed in spark.sql(sql).collect()
+    }
+    assert found == {text: (amount, amount is None) for text, amount in AMOUNTS.items()}
+
+
+# Proves that the data really has both notations, so that the comparisons above tested the rule:
+# General sends numbers until day 14 and text after that.
+def test_general_policies_hold_both_notations(spark, bundle_vars):
+    kinds = spark.sql(f"""
+        SELECT DISTINCT schema_of_variant(payload:data.sum_insured)
+        FROM {bundle_vars["catalog"]}.{bundle_vars["bronze_schema"]}.checked_events
+        WHERE entity = 'general' AND event_type = 'policies' AND operation <> 'D'""").collect()
+    assert {row[0] for row in kinds} == {"BIGINT", "STRING"}

@@ -1,6 +1,6 @@
 # ADR 0005: Silver with typed tables and history
 
-- **Status:** Accepted. Built so far: the customers of General and Life, with their history, and `conversion_failures`
+- **Status:** Accepted. Built so far: the customers and policies of all entities, with their history, and `conversion_failures`
 - **Date:** 2026-12-26
 
 ## Context
@@ -37,8 +37,23 @@ We considered one SCD2 table per domain and a view for the current rows. That is
 ### 3. Values that do not fit
 
 - Types are converted with `try_cast`. A value that does not fit becomes null, and is counted in `silver.conversion_failures`.
-- Amounts accept both formats: `1500000` and `"1.500.000"`.
+- Amounts follow the rule below.
 - An unknown gender or product becomes null and is counted. An unknown status never reaches silver, because the gate rejects it.
+
+**The amount rule.** Amounts are whole rupiah, `decimal(18,0)`. We accept a notation only if it can mean just one amount, and does not hide a change of format at the source. Anything else becomes null and is counted.
+
+| Input | Result | Why |
+|---|---|---|
+| `1500000`, `0` | The same number | Only digits |
+| `1.500`, `1.500.000` | 1500, 1500000 | Dots, but only between groups of three digits |
+| `" 1.500 "` | 1500 | Spaces around it have no meaning |
+| `-1.500` | -1500 | The notation is clear. Whether a negative amount is allowed is a rule for the quality gate, which has none yet |
+| `1.500,50`, `1500.50` | Null | Rounding would silently change the amount, and leaving out the comma would make it 150050 |
+| `1.50`, `1,500`, `0.500` | Null | Could be a decimal or a thousand, so we do not guess |
+| `Rp 1.500`, `USD 1.500` | Null | The source changed its format. A prefix can also announce another currency |
+| `(1.500)`, `1.500-` | Null | No source writes negative amounts like this |
+
+All cases are in [`tests/amount_cases.py`](../../tests/amount_cases.py), and are tested both without Databricks and in the real SQL. A known limit: the rule reads every value as text, so a JSON *number* with exactly three decimals, such as `1.234`, would become 1234. No source sends decimals.
 
 `silver.conversion_failures` is a materialized view with the number of checked and failed values per table, column and delivery day. It holds no personal data.
 
@@ -70,17 +85,25 @@ Every flow leaves out the keys in `governance.erasure_log` with a left anti join
 
 ## Test results
 
-Tested in dev on 2026-12-27 with the 30 days of `general_customers` and `life_customers`. The expected tables were calculated in Python from the generator's own data, without the rejected rows (11 and 49) ([test](../../tests/data/test_silver_tables.py)).
+Tested in dev on 2026-12-27 with 30 days of customers and policies of all three entities. The expected tables were calculated in Python from the generator's own data, without the rejected rows ([test](../../tests/data/test_silver_tables.py)).
 
 | Test | Result |
 |---|---|
 | 1. Exact duplicates | **Removed**, in both tables. General has 28 of them |
 | 2. Column without history | **Adds no version**, for both methods. The arrival of `loyalty_tier` on day 10 gave Life no extra versions |
-| 5. Final state | **Equal**, for the current rows and for every version with its start and end. General: 2,135 customers and 2,752 versions. Life: 2,142 and 2,744 |
-| `conversion_failures` | The checked rows equal the landing files minus the rejected rows, per day and column, for General and Life. No failures, as the manifest says |
+| 5. Final state | **Equal**, for the current rows and for every version with its start and end: see the table below |
+| Amounts | **No failures.** The change of General from `1500000` to `1.500.000` on day 15 gave no extra versions |
+| `conversion_failures` | The checked rows equal the landing files minus the rejected rows, per day and column, for all six tables. No failures, as the manifest says |
 | SQL snapshot flow on a Python temporary view | **Works.** A temporary flow loaded three Life days in order, with a date as `__START_AT` and no false deletes |
 
-Tests 3 and 4 need prepared data. They ran on the same day with the real pipeline code, in schemas of their own ([experiments/silver](../../experiments/silver)):
+| Current rows / versions | Life | Syariah | General |
+|---|---|---|---|
+| Customers | 2,142 / 2,744 | 2,136 / 2,748 | 2,135 / 2,752 |
+| Policies | 2,784 / 2,990 | 2,835 / 3,075 | 2,815 / 3,944 |
+
+The first load of 30 days of `life_policies` took about three minutes, because the days are loaded one by one. A normal run loads one day.
+
+Tests 3 and 4 need prepared data. They ran on the same day with the real pipeline code, for customers only, in schemas of their own ([experiments/silver](../../experiments/silver)):
 
 | Test | Result |
 |---|---|

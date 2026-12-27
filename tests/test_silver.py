@@ -4,14 +4,17 @@ Place in the flow: none, they run without Databricks. They check the text of the
 tables hold the right rows is proven by tests/data/test_silver_tables.py.
 """
 
+import re
 from pathlib import Path
 
 import pytest
 import yaml
+from amount_cases import AMOUNTS
 
 from common.domains import load_domains
 from quality.rules import load_quality
 from silver.tables import (
+    AMOUNT,
     SilverColumn,
     conversion_failures_sql,
     load_silver,
@@ -75,10 +78,29 @@ def test_conversions_never_fail():
         assert "cast(" not in text.replace("try_cast(", "")
 
 
-# Proves that a type without an implementation is refused by name, and not loaded as text.
+# Proves the amount rule of ADR 0005, case by case. It repeats the SQL in Python, with the same
+# pattern. tests/data/test_silver_tables.py runs the same cases through the real SQL.
+@pytest.mark.parametrize(("text", "amount"), AMOUNTS.items())
+def test_amount_notations(text, amount):
+    text = text.strip(" ")
+    digits = text.replace(".", "")
+    fits = len(digits.lstrip("-")) <= 18
+    found = int(digits) if re.search(AMOUNT, text) and fits else None
+    assert found == amount
+
+
+# Proves that the SQL checks the notation before it removes the dots, with exactly that pattern.
+def test_amount_sql_uses_the_pattern():
+    assert SilverColumn("a", "amount", "x").sql == (
+        f"CASE WHEN trim(x) RLIKE '{AMOUNT}' "
+        "THEN try_cast(replace(trim(x), '.', '') AS DECIMAL(18,0)) END"
+    )
+
+
+# Proves that a type we do not know is refused by name, and not loaded as text.
 def test_unknown_type_is_refused():
-    with pytest.raises(ValueError, match="premium: type 'amount'"):
-        _ = SilverColumn("premium", "amount", "x").sql
+    with pytest.raises(ValueError, match="premium: unknown type 'money'"):
+        _ = SilverColumn("premium", "money", "x").sql
 
 
 # Proves that only existing columns are left out of the history. General has no loyalty_tier, and
