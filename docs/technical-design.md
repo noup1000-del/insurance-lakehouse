@@ -109,9 +109,24 @@ databricks bundle run load_and_check -t dev
   ```
 
   Quarantine reads `checked_events` as a stream with `skipChangeCommits`. Without its own full refresh it does not fail, but silently gets every rejected row twice. Silver reads the same rows again too, but AUTO CDC recognises them.
+- **After a change of the generator's settings:** see [Resetting the test data](#resetting-the-test-data).
 - **By hand, once per environment:** create the catalog, then run `python scripts/setup_erasure.py --target dev`.
 - **Tests:** `pytest` runs without Databricks. `pytest -m data --target dev` checks the deployed tables and needs the generator's manifest.
 - **CI/CD** *(planned)*: tests and validation on each pull request, deployment on merge.
+
+### Resetting the test data
+
+**This is a deliberate reset of synthetic data in dev, not something a real source does.** A real source sends a correction as a new row in a new file, and never rewrites a file that it already delivered.
+
+1. Generate the files again, and replace the changed ones in the landing volume.
+2. Fully refresh the whole pipeline: `databricks bundle run insurance_lakehouse -t dev --full-refresh-all`.
+3. Run all data tests.
+
+- **Why a normal run is not enough:** Auto Loader remembers the path of every file it has read. It skips a changed file with the same name, unless `cloudFiles.allowOverwrites` is set. We do not set it: Auto Loader would then read the whole file again and add its rows to the old ones, because bronze only appends.
+- **Why this is an exception:** our rule is to never fully refresh `raw_events`. A full refresh empties the table and reads landing again, so rows whose file is gone would be lost for good. Here every file is still in landing, and the generator can make each one again from its seed. In prod, neither may be assumed.
+- **Not touched:** the erasure log and its key, which the pipeline does not own.
+
+Done once, on 2026-12-27, for the smaller claim amounts ([ADR 0006](adr/0006-gold.md), section 6).
 
 ## How to debug
 
@@ -128,7 +143,7 @@ databricks bundle run load_and_check -t dev
 | The logic of one table | Print the SQL that the helper module makes, and run it in the SQL editor. It is plain text |
 
 - **Prove a change before the full run:** `pytest` first, then `--validate-only`, then `--refresh <table>` for one table.
-- **A full refresh is not a way to debug.** Never do it for `raw_events`, and use `recheck_quality.py` for the gate.
+- **A full refresh is not a way to debug.** Never do it for `raw_events` (the only exception is a [test-data reset](#resetting-the-test-data)), and use `recheck_quality.py` for the gate.
 - **Low Photon use is not always a problem.** The refresh of `silver.syariah_policies` with 26% Photon read one row, and used 0.3 seconds of task time: mostly the fixed work of a stream and a merge. Our code has no Python UDFs, and `EXPLAIN` reports the generated SQL as fully supported by Photon. The large batch queries, such as the gate, run for about 80% in Photon.
 
 ## Free Edition constraints

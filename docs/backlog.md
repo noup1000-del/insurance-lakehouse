@@ -21,14 +21,9 @@ All planned objectives are in the [exam coverage](exam-coverage.md). Agreed on h
 
 - **Change Data Feed:** gold keeps reading silver through materialized views. Only a separate table with claim status changes uses the feed. This needs a change to [ADR 0003](adr/0003-right-to-erasure.md), and the erasure job must clean that table too.
 - **ABAC masks:** exempt the identity that runs the pipeline. Otherwise gold [stores the masked values for good](https://docs.databricks.com/aws/en/data-governance/unity-catalog/abac/requirements).
+- **Loss code:** `loss_code` in the silver claims and in `claim_events` is a candidate for a column mask, because for health claims it is a diagnosis. Gold already leaves it out ([ADR 0006](adr/0006-gold.md), section 1).
 - **`ai_query`:** the generator must first add a claim description. Test it inside the pipeline before that.
 - **For Each:** loops over the checks per entity, not over pipelines, because Free Edition allows one active pipeline.
-
-## Before the KPI step of gold
-
-The dimensions and facts can be built first.
-
-- **Unrealistic claim sizes:** the claims ratio is 486% to 1,161% in January ([ADR 0006](adr/0006-gold.md), section 6), because the generator makes too many large claims for its premiums. Lower the claimed amounts or the claim rate. That changes the source files, so dev must be rebuilt from landing, and the numbers in the ADRs must be measured again.
 
 ## Known and accepted
 

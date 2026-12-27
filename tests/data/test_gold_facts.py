@@ -273,6 +273,23 @@ def test_january_figures(spark, names):
         print(r.entity, r.product, amounts, *ratios)
 
 
+# SANITY CHECK ON GENERATED DATA ONLY: not a quality rule and not an alert. It proves that the
+# generator's claims fit its premiums, so that the KPIs look plausible. Never copy this limit to the
+# quality gate or to monitoring: a real ratio can exceed 100% in a bad month, and that is
+# exactly what a report must show.
+def test_generated_claims_ratio_is_plausible(spark, names):
+    gold = names["gold"]
+    rows = spark.sql(f"""
+        SELECT entity, incurred / earned AS ratio
+        FROM (SELECT entity, sum(incurred_amount) AS incurred FROM {gold}.fact_claims
+              WHERE loss_date_key DIV 100 = 202601 GROUP BY entity)
+        JOIN (SELECT entity, sum(earned_amount) AS earned FROM {gold}.fact_premium_earned
+              WHERE month_key = 20260101 GROUP BY entity) USING (entity)""").collect()
+    ratios = {r.entity: float(r.ratio) for r in rows}
+    assert set(ratios) == set(ENTITIES)
+    assert all(0.2 <= ratio <= 1 for ratio in ratios.values()), ratios
+
+
 # Tables of gold with a customer_id or policy_id, found in the catalog. So a new table is checked
 # without anyone remembering to add it here.
 def tables_with(spark, gold, column):

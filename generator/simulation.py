@@ -417,7 +417,7 @@ class Simulator:
 
     # The loss is at most 14 days old and never before the start of the policy.
     def _add_claim(self, policy: Policy) -> None:
-        rng = self.rng
+        rng, product = self.rng, self.products[policy.product]
         earliest = max(policy.start_date, self._days_ago(14))
         loss_date = self._days_ago(rng.randint(0, (self.day - earliest).days))
         self._write(
@@ -428,8 +428,10 @@ class Simulator:
                 loss_date=loss_date,
                 reported_date=self.day,
                 status="REPORTED",
-                loss_code=rng.choice(self.products[policy.product].loss_codes),
-                claimed_amount=int(policy.sum_insured * rng.uniform(0.01, 0.3)),
+                loss_code=rng.choice(product.loss_codes),
+                # The range belongs to the product, because the price does too. One range for all
+                # gave claims ratios far above 100% (ADR 0006).
+                claimed_amount=int(policy.sum_insured * rng.uniform(*product.claim_share)),
                 approved_amount=None,
                 updated_at=self.midnight,
             ),
