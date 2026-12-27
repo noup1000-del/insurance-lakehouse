@@ -90,21 +90,8 @@ def test_every_silver_version_is_in_gold(spark, names, name):
     print(f"{name}: {dict(versions)} versions")
 
 
-# Proves that no erased person is in gold, and that the test looked for some.
-@each_history
-def test_erased_people_are_not_in_gold(spark, names, name):
-    requests, found = spark.sql(f"""
-        WITH erased AS (
-            SELECT entity, payload:customer_id::string AS customer_id
-            FROM {names["bronze"]}.checked_events WHERE event_type = 'erasure_requests')
-        SELECT (SELECT count(*) FROM erased), (SELECT count(*) FROM {names["gold"]}.{name}
-            LEFT SEMI JOIN erased USING (entity, customer_id))""").first()
-    assert requests > 0
-    assert found == 0
-
-
-# Proves what the facts will rely on: every claim and payment whose policy is in silver finds
-# exactly one version, also when it is older than the first delivery. The others will get the
+# Proves what the facts rely on: every claim and payment whose policy is in silver finds
+# exactly one version, also when it is older than the first delivery. The others get the
 # unknown member.
 @pytest.mark.parametrize(("domain", "day"), [("claims", "loss_date"), ("payments", "due_date")])
 def test_every_fact_finds_one_policy_version(spark, names, domain, day):

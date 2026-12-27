@@ -1,13 +1,17 @@
 # Gold: the dimensions, and what we must add because no source sends it (ADR 0006).
 #
-# Place in the flow: silver -> gold. src/utilities/gold_dimensions.py turns it into SQL, and
-# src/transformations/04_gold/dimensions.py builds the tables.
+# Place in the flow: silver -> gold. src/utilities/gold_dimensions.py and gold_facts.py turn it into SQL,
+# and src/transformations/04_gold/ builds the tables.
 #
 # Exam §9: dimensional model (conformed dimensions, slowly changing dimensions).
 
 # The first and last day of dim_date. Fixed, and not taken from the data, so that a wrong date in one
 # row cannot make the calendar thousands of years long.
 calendar: {first: 2023-01-01, last: 2030-12-31}
+
+# The first month of fact_premium_earned: the first one in which all claims are delivered. An earlier
+# month would have premium but only a few of its claims, and so a claims ratio that is far too low.
+earned_premium: {first_month: 2026-01-01}
 
 # Every entity of domains.yml needs a line. Names for reports.
 entities:

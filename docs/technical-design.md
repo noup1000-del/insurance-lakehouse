@@ -18,8 +18,9 @@ flowchart LR
     days -.->|"wait at a refused day"| silver
     silver --> dims["Gold<br/>dimensions"]
     gate -->|"erasure requests"| dims
-    dims -.-> gold["Gold<br/>facts, KPIs"]
-    silver -.-> gold
+    dims --> facts["Gold<br/>facts"]
+    facts -.-> gold["Gold<br/>KPIs"]
+    silver --> facts
     gold -.-> dash["Dashboard"]
 
     subgraph governance ["Governance: erasure"]
@@ -48,8 +49,8 @@ One catalog per environment, `insurance_dev` and `insurance_prod`, with the same
 | `governance` | `erasure_log`: who must stay erased, no access for users ([ADR 0003](adr/0003-right-to-erasure.md)) | Dev, empty |
 | `silver` | `<entity>_<domain>`, `<entity>_<domain>_history`, `claim_events` ([ADR 0005](adr/0005-silver.md)) | Dev |
 | `silver` | `conversion_failures`: checked and failed values per table, column and day | Dev |
-| `gold` | `dim_date`, `dim_entity`, `dim_product`, `dim_customer`, `dim_policy` ([ADR 0006](adr/0006-gold.md)). No row filters yet: do not grant access | Dev |
-| `gold` | `fact_*`, `kpi_*`, `mv_*`, and row filters per entity | Planned |
+| `gold` | `dim_date`, `dim_entity`, `dim_product`, `dim_customer`, `dim_policy`, `fact_premium`, `fact_premium_earned`, `fact_claims` ([ADR 0006](adr/0006-gold.md)). No row filters yet: do not grant access | Dev |
+| `gold` | `kpi_*`, `mv_*`, and row filters per entity | Planned |
 
 ## Pipeline and job
 
@@ -81,7 +82,7 @@ The numbers are only for people: Databricks derives the order from the tables th
 | `quality_rules.yml` | Quality rules, snapshot limits, days accepted by hand |
 | `code_mappings.yml` | Source codes and their standard meaning |
 | `silver.yml` | Silver columns, types and history, which tables are built (`enabled`), and the event feeds |
-| `gold.yml` | Calendar, names of entities and products, columns of the dimensions. **`assumed_payment_frequency` is an assumption**, not source data |
+| `gold.yml` | Calendar, names of entities and products, columns of the dimensions, first month of the earned premium. **`assumed_payment_frequency` is an assumption**, not source data |
 | `generator.yml`, `sources.yml`, `faults.yml` | The synthetic data and its injected faults |
 
 ## Deployment

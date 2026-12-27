@@ -113,6 +113,19 @@ def key_sql(*parts: str) -> str:
     return f"xxhash64({', '.join(parts)})"
 
 
+def erased_sql(events: str) -> str:
+    """SQL for the people with an erasure request, as entity and customer_id.
+
+    Temporary: the erasure job will remove closed requests from bronze, and before that, this must
+    read governance.erasure_log instead (docs/backlog.md). It is the only place to change.
+
+    Exam §6: right to erasure.
+    """
+    return f"""
+            SELECT DISTINCT entity, payload:customer_id::string AS customer_id FROM {events}
+            WHERE event_type = 'erasure_requests' AND size(_quarantine_reasons) = 0"""
+
+
 def _text_rows(rows: list[list[str]]) -> str:
     """Rows for VALUES. A quote in a name gets a backslash, or it would end the text.
 
@@ -222,9 +235,7 @@ def history_dimension(
     )
     query = f"""
         WITH versions AS ({versions}),
-        erased AS (
-            SELECT DISTINCT entity, payload:customer_id::string AS customer_id FROM {events}
-            WHERE event_type = 'erasure_requests' AND size(_quarantine_reasons) = 0),
+        erased AS ({erased_sql(events)}),
         per_day AS (
             SELECT versions.* FROM versions LEFT ANTI JOIN erased
                 ON versions.entity = erased.entity AND versions.customer_id = erased.customer_id
