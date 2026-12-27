@@ -1,7 +1,7 @@
 # Gold: the dimensions, and what we must add because no source sends it (ADR 0006).
 #
-# Place in the flow: silver -> gold. src/utilities/gold_dimensions.py and gold_facts.py turn it into SQL,
-# and src/transformations/04_gold/ builds the tables.
+# Place in the flow: silver -> gold. src/gold/dimensions.py and facts.py turn it into SQL,
+# and src/gold/transformations/ builds the tables.
 #
 # Exam §9: dimensional model (conformed dimensions, slowly changing dimensions).
 

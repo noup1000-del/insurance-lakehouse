@@ -14,8 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from utilities.domains import load_domains
-from utilities.gold_dimensions import history_dimension, load_dimensions
+from common.domains import load_domains
+from gold.dimensions import history_dimension, load_dimensions
 
 pytestmark = pytest.mark.data
 CONFIG = Path(__file__).parents[2] / "config"

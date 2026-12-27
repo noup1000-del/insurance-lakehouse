@@ -10,9 +10,9 @@ import pytest
 import yaml
 from event_fields import event_fields
 
+from common.domains import load_domains
 from generator.faults import load_faults
 from generator.sources import load_sources
-from utilities.domains import load_domains
 
 CONFIG = Path(__file__).parent.parent / "config"
 TABLES = [t for t in load_domains(CONFIG / "domains.yml") if t.feed != "event"]

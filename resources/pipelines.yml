@@ -21,18 +21,25 @@ resources:
       # Triggered: load what is new, then stop. `true` would keep running and use quota all day.
       # Exam §5: cost (triggered versus continuous).
       continuous: false
-      # The folder that is added to the Python path, so that `from utilities...` works in every file.
+      # The folder that is added to the Python path, so that `from silver.tables...` works
+      # in every file.
       root_path: ../src
       # The files that define tables and flows. Databricks runs every file it finds here, reads which
-      # table depends on which, and derives the order from that. So the numbers of the folders
-      # (01_bronze, 02_quality, ...) are only for people: they show the direction of the data.
-      # utilities/ and explorations/ are left out on purpose: the first is only imported, and the
-      # second holds queries to run by hand.
+      # table depends on which, and derives the order from that. The helper modules next to
+      # transformations/ are only imported, and explorations/ holds queries to run by hand.
+      # One line per layer, because Databricks refuses src/*/transformations/**: a glob is a file, or a
+      # folder that ends in /**. A unit test fails if a layer is missing here.
       # Gotcha: a file may move or get another name, but a flow may not. Its progress (checkpoint)
       # belongs to the name of the flow, not to the file.
       libraries:
         - glob:
-            include: ../src/transformations/**
+            include: ../src/bronze/transformations/**
+        - glob:
+            include: ../src/quality/transformations/**
+        - glob:
+            include: ../src/silver/transformations/**
+        - glob:
+            include: ../src/gold/transformations/**
       # Values for the code, read with spark.conf.get(). This keeps names and paths out of src/.
       configuration:
         insurance.landing_path: /Volumes/${var.catalog}/${var.landing_schema}/${resources.volumes.landing_files.name}

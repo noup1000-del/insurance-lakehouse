@@ -1,7 +1,7 @@
 """Three ways to feed AUTO CDC from snapshot, all behind the same quality gate (ADR 0004).
 
 Place in the flow: none. A throwaway experiment on a copy of the Life rows, kept so that the choice
-in ADR 0004 can be repeated. The real gate is src/transformations/02_quality/gate.py.
+in ADR 0004 can be repeated. The real gate is src/quality/transformations/gate.py.
 
 A. py_*:  a Python function that reads the gate     (refused by Databricks)
 B. mv_*:  a materialized view, passed by name       (dependency visible, one snapshot per run)

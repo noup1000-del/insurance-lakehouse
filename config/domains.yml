@@ -1,6 +1,6 @@
 # Which tables each entity delivers, and how. The pipeline creates its flows and tables from this.
 #
-# Place in the flow: landing -> bronze and the quality gate. Read by src/utilities/domains.py.
+# Place in the flow: landing -> bronze and the quality gate. Read by src/common/domains.py.
 # Adding a line here creates a bronze flow (for a snapshot) and a quarantine table (ADR 0002, 0004).
 # Gotcha: entity and domain are also the folder names in landing and part of the flow names. Changing
 # one of them makes a new flow, which reads all files of that folder again.

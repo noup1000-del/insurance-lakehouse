@@ -1,7 +1,7 @@
 """Make the SQL of the gold fact tables (ADR 0006).
 
-Place in the flow: silver and the dimensions -> facts -> KPIs. 04_gold/facts.py runs what is made
-here. Everything here is config in, SQL text out, so it can be tested without Spark.
+Place in the flow: silver and the dimensions -> facts -> KPIs. transformations/facts.py runs what is
+made here. Everything here is config in, SQL text out, so it can be tested without Spark.
 
 The facts:
 1. fact_premium: one row per payment. What was billed, and what was collected?
@@ -24,8 +24,8 @@ from pathlib import Path
 
 import yaml
 
-from utilities.domains import SourceTable
-from utilities.gold_dimensions import ENTITY, UNKNOWN_KEY, Column, erased_sql, key_sql
+from common.domains import SourceTable
+from gold.dimensions import ENTITY, UNKNOWN_KEY, Column, erased_sql, key_sql
 
 # The dimensions that every fact points to: column of the fact -> dimension and its key.
 CONFORMED = {

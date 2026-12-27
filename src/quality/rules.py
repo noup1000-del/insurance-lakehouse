@@ -1,6 +1,6 @@
 """Turn the rules in config/quality_rules.yml into SQL for the quality gate (ADR 0004).
 
-Place in the flow: bronze -> quality gate -> silver. 02_quality/gate.py runs the SQL made here.
+Place in the flow: bronze -> quality gate -> silver. transformations/gate.py runs the SQL made here.
 Everything here is plain text in, SQL text out, so it can be tested without Spark.
 
 Steps:
@@ -23,7 +23,7 @@ from typing import Any
 
 import yaml
 
-from utilities.domains import SourceTable, is_table
+from common.domains import SourceTable, is_table
 
 # There is no "fail" on purpose: a failing expectation writes the row to the event log (ADR 0003).
 ACTIONS = ("quarantine", "warn")

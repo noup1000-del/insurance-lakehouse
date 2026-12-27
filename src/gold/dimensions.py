@@ -1,7 +1,7 @@
 """Turn config/gold.yml into the SQL of the gold dimensions (ADR 0006).
 
-Place in the flow: silver -> gold. 04_gold/dimensions.py runs what is made here. Everything here is
-config in, SQL text out, so it can be tested without Spark.
+Place in the flow: silver -> gold. transformations/dimensions.py runs what is made here. Everything
+here is config in, SQL text out, so it can be tested without Spark.
 
 Steps:
 1. Read the config, and check that every entity and product has a line.
@@ -22,7 +22,7 @@ from typing import Any
 
 import yaml
 
-from utilities.domains import SourceTable
+from common.domains import SourceTable
 
 # The first version of a record is extended to this day, and the current version has no end. Real
 # dates and not null, so that a join needs only: valid_from <= date AND date < valid_to.

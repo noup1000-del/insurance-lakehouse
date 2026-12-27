@@ -20,9 +20,9 @@ import pytest
 import test_silver_tables as silver_tests
 import yaml
 
-from utilities.domains import load_domains
-from utilities.gold_facts import load_facts
-from utilities.silver_tables import erasure_hash, load_silver
+from common.domains import load_domains
+from gold.facts import load_facts
+from silver.tables import erasure_hash, load_silver
 
 pytestmark = pytest.mark.data
 ROOT = Path(__file__).parents[2]

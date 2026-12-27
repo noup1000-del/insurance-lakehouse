@@ -39,7 +39,7 @@ select = ["E", "F", "I", "B", "UP", "ANN"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# `src` makes `utilities` importable, as root_path does in the pipeline. `.` does it for
+# `src` makes the layers and `common` importable, as root_path does in the pipeline. `.` does it for
 # `generator`, and `tests` for the helper reconciliation.py.
 pythonpath = ["src", ".", "tests"]
 # Data tests need a deployed workspace. Run them with: pytest -m data

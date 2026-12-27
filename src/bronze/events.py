@@ -1,7 +1,7 @@
 """Shape source rows into the multiplex bronze layout. Works on batch and streaming data.
 
-Place in the flow: landing -> bronze. 01_bronze/raw_events.py reads the files; this module turns
-what it read into the columns of `bronze.raw_events` (ADR 0002).
+Place in the flow: landing -> bronze. transformations/raw_events.py reads the files; this module
+turns what it read into the columns of `bronze.raw_events` (ADR 0002).
 
 Steps for every row:
 1. Take entity, event type and delivery date from the folder path.
