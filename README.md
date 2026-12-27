@@ -2,7 +2,7 @@
 
 A portfolio project on Databricks Free Edition: three insurance entities with different source systems, brought together in one lakehouse. All data is synthetic.
 
-**Status:** landing, bronze, the quality gate, silver and the star schema of gold (dimensions and facts) work in dev. The KPIs of gold and CI/CD are planned.
+**Status:** landing, bronze, the quality gate, silver and gold (star schema, KPI table and metric view) work in dev. The dashboard, governance and CI/CD are planned.
 
 | Read | For |
 |---|---|

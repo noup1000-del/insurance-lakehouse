@@ -5,7 +5,7 @@ manifest: python -m generator --output generator/output
 
 The earned premium and the incurred claims are calculated again here, in plain Python and day by
 day, from the generator's own changes. So a mistake in the SQL cannot hide in the expectation. The
-figures in ADR 0006 are those that test_january_figures prints.
+claims ratios in ADR 0006 come from the metric view (test_kpis_gold.py).
 
 Exam §1: integration tests. Exam §9: fact tables, informational constraints.
 """
@@ -235,42 +235,18 @@ def test_claims(spark, names):
     assert all((r.paid_date_key != -1) == (r.status == "PAID") for r in rows)
 
 
-# Prints the figures of ADR 0006, section 6. Both amounts were checked above against the generator.
-# This is the only source for claims ratio figures in the docs, until the KPI view exists.
-def test_january_figures(spark, names):
+# Prints the billed premium of ADR 0006, section 6, which explains why the ratio does not use it.
+# The metric view has no billed premium. All other figures come from it (test_kpis_gold.py).
+def test_billed_premium_figures(spark, names):
     gold = names["gold"]
     rows = spark.sql(f"""
-        WITH figures AS (
-            SELECT entity, product_key, 0 AS incurred, 0 AS paid, earned_amount AS earned,
-                0 AS billed, 0 AS collected
-            FROM {gold}.fact_premium_earned WHERE month_key = 20260101
-            UNION ALL SELECT entity, product_key,
-                CASE WHEN loss_date_key DIV 100 = 202601 THEN incurred_amount ELSE 0 END,
-                CASE WHEN paid_date_key DIV 100 = 202601 THEN paid_amount ELSE 0 END, 0, 0, 0
-            FROM {gold}.fact_claims
-            UNION ALL SELECT entity, product_key, 0, 0, 0,
-                CASE WHEN due_date_key DIV 100 = 202601 THEN billed_amount ELSE 0 END,
-                CASE WHEN paid_date_key DIV 100 = 202601 THEN collected_amount ELSE 0 END
-            FROM {gold}.fact_premium)
-        SELECT f.entity, coalesce(r.product, 'TOTAL') AS product, sum(incurred) AS incurred,
-            sum(earned) AS earned, sum(billed) AS billed, sum(paid) AS paid,
-            sum(collected) AS collected
-        FROM figures f JOIN {gold}.dim_product r USING (product_key)
+        SELECT f.entity, coalesce(r.product, 'TOTAL') AS product, sum(billed_amount) AS billed
+        FROM {gold}.fact_premium f JOIN {gold}.dim_product r USING (product_key)
+        WHERE due_date_key DIV 100 = 202601
         GROUP BY GROUPING SETS ((f.entity, r.product), (f.entity)) ORDER BY 1, 2""").collect()
     assert {r.entity for r in rows} == set(ENTITIES)
     for r in rows:
-        measures = ("incurred", "earned", "billed", "paid", "collected")
-        amounts = {name: round(r[name] / 10**6) for name in measures}
-        ratios = [
-            f"{top}/{bottom} {round(100 * r[top] / r[bottom])}%"
-            for top, bottom in (
-                ("incurred", "earned"),
-                ("incurred", "billed"),
-                ("paid", "collected"),
-            )
-            if r[bottom]
-        ]
-        print(r.entity, r.product, amounts, *ratios)
+        print(f"billed {r.entity} {r.product} {round(r.billed / 10**6)} million")
 
 
 # SANITY CHECK ON GENERATED DATA ONLY: not a quality rule and not an alert. It proves that the

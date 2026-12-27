@@ -19,7 +19,7 @@ flowchart LR
     silver --> dims["Gold<br/>dimensions"]
     gate -->|"erasure requests"| dims
     dims --> facts["Gold<br/>facts"]
-    facts -.-> gold["Gold<br/>KPIs"]
+    facts --> gold["Gold<br/>KPI table,<br/>metric view"]
     silver --> facts
     gold -.-> dash["Dashboard"]
 
@@ -33,7 +33,7 @@ flowchart LR
     job -.->|"delete in every layer"| landing
 
     classDef planned stroke-dasharray: 5 5
-    class gold,dash,job planned
+    class dash,job planned
 ```
 
 ## Catalogs, schemas and main tables
@@ -50,7 +50,8 @@ One catalog per environment, `insurance_dev` and `insurance_prod`, with the same
 | `silver` | `<entity>_<domain>`, `<entity>_<domain>_history`, `claim_events` ([ADR 0005](adr/0005-silver.md)) | Dev |
 | `silver` | `conversion_failures`: checked and failed values per table, column and day | Dev |
 | `gold` | `dim_date`, `dim_entity`, `dim_product`, `dim_customer`, `dim_policy`, `fact_premium`, `fact_premium_earned`, `fact_claims` ([ADR 0006](adr/0006-gold.md)). No row filters yet: do not grant access | Dev |
-| `gold` | `kpi_*`, `mv_*`, and row filters per entity | Planned |
+| `gold` | `kpi_claims_ratio`: sums per entity, product and month; `mv_claims_ratio`: metric view with the ratios | Dev |
+| `gold` | Row filters per entity | Planned |
 
 ## Pipeline and job
 
@@ -58,6 +59,7 @@ One catalog per environment, `insurance_dev` and `insurance_prod`, with the same
 |---|---|
 | Pipeline `insurance_lakehouse` | One serverless, triggered pipeline for all layers |
 | Job `load_and_check` | 1. `load` runs the pipeline. 2. `check_waiting_snapshots` runs the alert, also when the load failed |
+| Job `deploy_views` | Creates or changes the metric views. Run it after a deployment ([ADR 0006](adr/0006-gold.md), section 7) |
 | Alert `waiting_snapshots` | Sends an email when a snapshot day was refused |
 
 - **Start a load with the job, not the pipeline:** only the job runs the alert.
@@ -70,6 +72,7 @@ One catalog per environment, `insurance_dev` and `insurance_prod`, with the same
 |---|---|
 | `src/<layer>/transformations/` | Tables and flows of `bronze`, `quality`, `silver` and `gold`. The pipeline loads only these folders, and nothing imports them |
 | `src/<layer>/*.py` | Helper modules of that layer, with unit tests. The docstring of each transformation names its helper |
+| `src/gold/metric_views/` | One YAML file per metric view, put in place by `src/gold/deploy_views.py` |
 | `src/common/` | `domains.py`, the only module that all layers share |
 | `src/explorations/` | Queries to run by hand, for example to debug. Never part of the pipeline |
 
@@ -83,7 +86,7 @@ The order of the data is bronze, quality, silver, gold. Databricks derives it fr
 | `quality_rules.yml` | Quality rules, snapshot limits, days accepted by hand |
 | `code_mappings.yml` | Source codes and their standard meaning |
 | `silver.yml` | Silver columns, types and history, which tables are built (`enabled`), and the event feeds |
-| `gold.yml` | Calendar, names of entities and products, columns of the dimensions, first month of the earned premium. **`assumed_payment_frequency` is an assumption**, not source data |
+| `gold.yml` | Calendar, names of entities and products, columns of the dimensions, first month of the earned premium and the KPIs. **`assumed_payment_frequency` is an assumption**, not source data |
 | `generator.yml`, `sources.yml`, `faults.yml` | The synthetic data and its injected faults |
 
 ## Deployment
@@ -99,8 +102,11 @@ The order of the data is bronze, quality, silver, gold. Databricks derives it fr
 databricks bundle validate -t dev
 databricks bundle deploy -t dev
 databricks bundle run load_and_check -t dev
+databricks bundle run deploy_views -t dev
 ```
 
+- **`deploy_views` comes after a load in a new environment**, because the metric view needs the facts. Later, it is only needed when a file in `metric_views/` or `first_month` has changed.
+- **Deploying from a Databricks terminal:** run `unset DATABRICKS_CLUSTER_ID` first. In dev, the bundle otherwise moves the task of `deploy_views` from serverless to that cluster.
 - **After a change in `silver.yml` or `gap_days`:** run `python scripts/generate_snapshot_sql.py` and commit the SQL. A unit test fails if you forget.
 - **After a change in `quality_rules.yml`:** old rows keep their old result until `checked_events` is fully refreshed. Always do that **together with all quarantine tables**, in one update:
 
