@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 from reconciliation import count_differences
 
-from common.domains import load_domains, parse_domains
 from generator.sources import load_sources
+from utilities.domains import load_domains, parse_domains
 
 CONFIG = Path(__file__).parent.parent / "config"
 

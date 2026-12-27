@@ -1,6 +1,6 @@
 # Rules of the quality gate between bronze and silver (ADR 0004).
 #
-# How it is used: src/quality/rules.py turns each rule into SQL, and src/quality/pipeline/gate.py runs it on
+# How it is used: src/utilities/quality_rules.py turns each rule into SQL, and src/transformations/02_quality/gate.py runs it on
 # every bronze row. A row can break several rules, and all of them are stored.
 # Gotcha: rows that were checked before keep their old result when a rule changes. Only a full refresh
 # of `bronze.checked_events` checks them again. Fully refresh the quarantine tables in the same

@@ -4,7 +4,7 @@
 -- 0005).
 --
 -- Place in the flow: quality gate -> silver -> gold. It reads the temporary view typed_<table> of
--- src/silver/pipeline/entity_tables.py: good rows only, typed, and without erased people.
+-- src/transformations/03_silver/entity_tables.py: good rows only, typed, and without erased people.
 --
 -- Why SQL: the version query exists only in SQL. A Python function may not read a table of its own
 -- pipeline. SQL cannot loop over config, so this file is generated, and a unit test checks that

@@ -67,9 +67,11 @@ One catalog per environment, `insurance_dev` and `insurance_prod`, with the same
 
 | Place | Holds |
 |---|---|
-| `src/<layer>/pipeline/` | Tables and flows. The pipeline loads only these files, and nothing imports them |
-| `src/<layer>/*.py` | Functions of that layer, with unit tests that need no Databricks |
-| `src/common/domains.py` | The list of source tables, the only module that layers share |
+| `src/transformations/` | Tables and flows, in the order of the data: `01_bronze`, `02_quality`, `03_silver`, `04_gold`. The pipeline loads only this folder, and nothing imports it |
+| `src/utilities/` | Functions that the transformations import, with unit tests. The first word of a file is its layer. Only `domains.py` is shared by all |
+| `src/explorations/` | Queries to run by hand, for example to debug. Never part of the pipeline |
+
+The numbers are only for people: Databricks derives the order from the tables that each query reads.
 
 ### Driven by config
 
@@ -108,6 +110,24 @@ databricks bundle run load_and_check -t dev
 - **By hand, once per environment:** create the catalog, then run `python scripts/setup_erasure.py --target dev`.
 - **Tests:** `pytest` runs without Databricks. `pytest -m data --target dev` checks the deployed tables and needs the generator's manifest.
 - **CI/CD** *(planned)*: tests and validation on each pull request, deployment on merge.
+
+## How to debug
+
+[debug_pipeline.sql](../src/explorations/debug_pipeline.sql) has the queries for the steps marked with a number.
+
+| Problem | Where to look |
+|---|---|
+| The update failed | Query 1: the errors of the last update. The first error is usually the cause, later ones follow from it |
+| The code does not load, or a table is not found | `databricks bundle run insurance_lakehouse -t dev --validate-only` checks all definitions and dependencies without loading data |
+| A table is slow, or suddenly reads much more | Query 2: time and rows per flow. Then open the query profile from the query history |
+| A row is missing in silver | Query 3: was it rejected, and why? If not, is a Life day refused (query 4)? |
+| A value is null in silver | Query 5: values that could not be converted |
+| A fact has an unknown customer or policy | The parent is probably in quarantine: query 3 with the ID of the parent |
+| The logic of one table | Print the SQL that `utilities/` makes, and run it in the SQL editor. It is plain text |
+
+- **Prove a change before the full run:** `pytest` first, then `--validate-only`, then `--refresh <table>` for one table.
+- **A full refresh is not a way to debug.** Never do it for `raw_events`, and use `recheck_quality.py` for the gate.
+- **Low Photon use is not always a problem.** The refresh of `silver.syariah_policies` with 26% Photon read one row, and used 0.3 seconds of task time: mostly the fixed work of a stream and a merge. Our code has no Python UDFs, and `EXPLAIN` reports the generated SQL as fully supported by Photon. The large batch queries, such as the gate, run for about 80% in Photon.
 
 ## Free Edition constraints
 
