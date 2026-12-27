@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from event_fields import event_fields
 
 from common.domains import load_domains
 from generator.feeds import EVENT_TYPES
@@ -92,9 +93,14 @@ def test_warnings_are_not_quarantine_reasons():
 def test_rules_name_existing_source_fields():
     sources = load_sources().entities
     for rule in QUALITY.rules:
-        names = set(re.findall(r"{value\[(\w+)\]}", rule.condition))
+        names = set(re.findall(r"{value\[([\w.]+)\]}", rule.condition))
         covered = [t for t in TABLES if names and rule.covers(t)]
-        fields = [set(sources[t.entity].tables[t.domain].fields) for t in covered]
+        fields = [
+            event_fields(t.entity)
+            if t.feed == "event"
+            else set(sources[t.entity].tables[t.domain].fields)
+            for t in covered
+        ]
         assert all(names & sent for sent in fields), rule.name
         assert not names - set().union(*fields), rule.name
 
@@ -106,10 +112,12 @@ def test_negative_amounts_are_decided_per_column():
     assert {name: (r.applies_to, r.action) for name, r in rules.items()} == {
         "negative_sum_insured": ("policies", "warn"),
         "negative_premium": ("policies", "warn"),
-        "negative_claimed_amount": ("claims", "warn"),
-        "negative_approved_amount": ("claims", "warn"),
+        "negative_claimed_amount": (["claims", "claim_events"], "warn"),
+        "negative_approved_amount": (["claims", "claim_events"], "warn"),
     }
     assert "payload:data.contribution_amount" in rule_sql(rules["negative_premium"], TABLES, CODES)
+    claimed = rule_sql(rules["negative_claimed_amount"], TABLES, CODES)
+    assert "payload:claim.amounts.claimed::string" in claimed
 
 
 # Proves that a misspelled rule is refused. Otherwise it would never fire.
@@ -119,6 +127,13 @@ def test_unknown_action_or_scope_is_rejected(raw):
         parse_quality(raw, TABLES)
     raw["rules"]["null_key"].update(action="quarantine", applies_to="custmers")
     with pytest.raises(ValueError, match="custmers"):
+        parse_quality(raw, TABLES)
+    # Also in a list, where the good name must not hide the bad one, and an empty list is no scope.
+    raw["rules"]["null_key"]["applies_to"] = ["claims", "custmers"]
+    with pytest.raises(ValueError, match="'custmers' matches no table"):
+        parse_quality(raw, TABLES)
+    raw["rules"]["null_key"]["applies_to"] = []
+    with pytest.raises(ValueError, match="applies_to is empty"):
         parse_quality(raw, TABLES)
 
 

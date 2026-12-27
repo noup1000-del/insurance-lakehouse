@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from event_fields import event_fields
 
 from common.domains import load_domains
 from generator.faults import load_faults
@@ -42,6 +43,14 @@ def test_silver_reads_every_source_field(table):
     sent |= {d.column for d in drift if (d.entity, d.domain) == (table.entity, table.domain)}
     assert read_fields == sent
     assert table.key in read_fields
+
+
+# Proves the same for the events, with one that the generator really made: every path is read, and
+# none is misspelled. `entity` is left out on purpose, because silver takes it from the folder.
+@pytest.mark.parametrize("entity", SOURCES)
+def test_silver_reads_every_event_field(entity):
+    columns = read("silver.yml")["events"]["claim_events"]["columns"]
+    assert {column["path"] for column in columns.values()} == event_fields(entity) - {"entity"}
 
 
 # Proves that types and no_history only hold names that exist, so a typing error cannot be ignored.

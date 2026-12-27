@@ -11,7 +11,7 @@ Decisions and work that are planned but not started.
 
 ## For the erasure job
 
-- **Late policies of an erased customer:** their claims and payments reach silver until the job has logged the policy ([ADR 0003](adr/0003-right-to-erasure.md), section 5). Test 3 in `experiments/silver` shows it, and must be changed when the job is built.
+- **Late policies of an erased customer:** their claims, payments and claim events reach silver until the job has logged the policy. The job must therefore look for new policies on every run while a request is open; that is at least 7 days, longer than rows are late. [ADR 0003](adr/0003-right-to-erasure.md), section 5, explains why we do not block them with a policy map. Test 3 in `experiments/silver` shows it, and must be changed when the job is built.
 
 ## Agreed for the exam objectives
 

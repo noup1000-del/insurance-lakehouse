@@ -21,11 +21,11 @@ Where this project covers the objectives of the [Databricks Certified Data Engin
 | Streaming with Lakeflow Pipelines and Auto Loader | [raw_events.py](../src/bronze/pipeline/raw_events.py) | covered |
 | Lakeflow Jobs through UI, API and CLI | [monitoring.yml](../resources/monitoring.yml) runs from the CLI; still to do: a schedule, and a run through the API | planned |
 | Streaming table or materialized view | [gate.py](../src/quality/pipeline/gate.py), at `snapshot_days` | covered |
-| AUTO CDC, SCD type 1 and 2 | [entity_tables.py](../src/silver/pipeline/entity_tables.py); from snapshots in [snapshot_tables.sql](../src/silver/pipeline/snapshot_tables.sql); [ADR 0005](adr/0005-silver.md) | covered |
+| AUTO CDC, SCD type 1 and 2 | [entity_tables.py](../src/silver/pipeline/entity_tables.py); from snapshots in [snapshot_tables.sql](../src/silver/pipeline/snapshot_tables.sql); removing duplicate events with `claim_events`; [ADR 0005](adr/0005-silver.md) | covered |
 | Structured Streaming or declarative pipelines | `exercises/streaming-state` | exercise |
 | If/Else and For Each in jobs | Daily job: For Each entity, run the checks; If/Else on refused snapshots | planned |
 | Compute, environments, retries | Erasure job: serverless environment, no automatic retries. High memory *(check)* | planned |
-| Tests with `assertDataFrameEqual`, `transform` | Silver transformations; [tests](../tests/) use plain pytest so far | planned |
+| Tests with `assertDataFrameEqual`, `transform` | Gold transformations; [tests](../tests/) use plain pytest so far | planned |
 | Watermarks, output modes, `foreachBatch`, checkpoints | `exercises/streaming-state` | exercise |
 
 ## §2 Data ingestion and acquisition (12%)
@@ -42,8 +42,8 @@ Where this project covers the objectives of the [Databricks Certified Data Engin
 
 | Objective | Where | Status |
 |---|---|---|
-| Window functions, joins, aggregations | Gold; window functions exist in [rules.py](../src/quality/rules.py) | planned |
-| VARIANT | [raw_events.py](../src/bronze/raw_events.py), [ADR 0002](adr/0002-multiplex-bronze.md) | covered |
+| Window functions, joins, aggregations | Gold. In silver already: `lag()` in [rules.py](../src/quality/rules.py), `QUALIFY` in [snapshot_tables.sql](../src/silver/pipeline/snapshot_tables.sql), an anti join in [entity_tables.py](../src/silver/pipeline/entity_tables.py) | planned |
+| VARIANT | Storing: [raw_events.py](../src/bronze/raw_events.py), [ADR 0002](adr/0002-multiplex-bronze.md). Reading, also nested fields: [tables.py](../src/silver/tables.py), [silver.yml](../config/silver.yml) | covered |
 | AI functions, `ai_query` | Silver: classify a claim description, which the generator must add first. `ai_query` works on Free Edition, see below | planned |
 | Expectations: quarantine, drop, fail | [gate.py](../src/quality/pipeline/gate.py), [ADR 0004](adr/0004-quarantine-and-snapshots.md) | covered |
 
@@ -80,7 +80,7 @@ Where this project covers the objectives of the [Databricks Certified Data Engin
 |---|---|---|
 | Least privilege | Grants per schema; needs a second user or group *(check)* | planned |
 | ABAC with governed tags | `pii` tag on silver columns with one mask policy; row filter per entity in gold *(check)* | planned |
-| Anonymization and pseudonymization | Masks in silver, birth year in gold; the [erasure log](../scripts/setup_erasure.py) has keyed hashes | planned |
+| Anonymization and pseudonymization | Masks in silver, birth year in gold; the [erasure log](../scripts/setup_erasure.py) has keyed hashes, and silver blocks rows with them | planned |
 | PII detection and masking in pipelines | Test that every personal column in `silver.yml` has the `pii` tag; Data Classification *(check)* | planned |
 | Purging and right to erasure | Erasure job ([ADR 0003](adr/0003-right-to-erasure.md)); tried in an [experiment](../experiments/erasure/run_experiment.py) | planned |
 

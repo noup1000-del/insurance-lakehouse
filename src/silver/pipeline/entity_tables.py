@@ -10,7 +10,9 @@ Steps, for every table that is enabled in config/silver.yml:
    - `silver.<entity>_<domain>_history` keeps every version (SCD type 2).
    Snapshot feeds (Life) only get the view here. Their flows are in snapshot_tables.sql, because
    they need a version query, which exists only in SQL (ADR 0004).
-3. `silver.conversion_failures` counts the values that could not be converted.
+3. An event feed becomes one table for all entities, such as `silver.claim_events`. It also has a
+   typed view and an AUTO CDC flow, but only for the current row, which removes the duplicates.
+4. `silver.conversion_failures` counts the values that could not be converted.
 
 silver/tables.py makes the SQL from the config.
 
@@ -34,8 +36,10 @@ from silver.tables import (
     CONTROL_COLUMNS,
     OPERATION,
     SEQUENCE,
+    EventTable,
     SilverTable,
     conversion_failures_sql,
+    erasure_hash,
     load_silver,
 )
 
@@ -55,7 +59,7 @@ KEEP_DELETES = {
 }
 
 
-def not_erased(df: DataFrame, table: SilverTable) -> DataFrame:
+def not_erased(df: DataFrame, table: SilverTable | EventTable) -> DataFrame:
     """Leave out the rows of people in the erasure log, which holds only keyed hashes (ADR 0003).
 
     A left anti join keeps only the rows without a match. For a stream this is a stream-static join:
@@ -69,11 +73,11 @@ def not_erased(df: DataFrame, table: SilverTable) -> DataFrame:
     for version in CONFIGURED.key_versions:
         log = (
             spark.read.table(ERASURE_LOG)
-            .where(F.col("entity") == table.source.entity)
+            .where(F.col("entity").isin(table.entities))
             .where((F.col("key_kind") == kind) & (F.col("key_version") == version))
             .select("key_hash")
         )
-        hashed = df.withColumn("key_hash", F.expr(table.erasure_hash(SECRET_SCOPE, version)))
+        hashed = df.withColumn("key_hash", F.expr(erasure_hash(table, SECRET_SCOPE, version)))
         # broadcast sends the small log to every worker, so the large side needs no shuffle.
         df = hashed.join(F.broadcast(log), "key_hash", "left_anti").drop("key_hash")
     return df
@@ -146,10 +150,41 @@ def create_cdc_tables(table: SilverTable) -> None:
     )
 
 
+def create_event_table(table: EventTable) -> None:
+    """Define the typed view and the table of one event feed, for all entities together."""
+
+    @dp.temporary_view(name=table.view)
+    def typed() -> DataFrame:
+        rows = spark.readStream.option("skipChangeCommits", "true").table(CHECKED)
+        return not_erased(rows.where(table.good_rows).selectExpr(*table.select_list), table)
+
+    target = f"{SILVER}.{table.name}"
+    dp.create_streaming_table(
+        name=target,
+        comment=f"One row per event of {table.name}, for all entities. Contains personal data.",
+    )
+    # Why AUTO CDC and not dropDuplicates(): that keeps every key it has seen in the state of the
+    # stream, which grows forever. A watermark keeps the state small, but then a very late event is
+    # dropped, or comes through twice with dropDuplicatesWithinWatermark(). AUTO CDC compares with
+    # the target table instead, so it recognises a duplicate however late it is.
+    # There are no deletes, so the table needs no tombstone setting.
+    # Exam §1: AUTO CDC, watermarks (deduplication in a stream).
+    dp.create_auto_cdc_flow(
+        target=target,
+        source=table.view,
+        keys=[table.key],
+        sequence_by=SEQUENCE,
+        except_column_list=[SEQUENCE],
+        stored_as_scd_type=1,
+    )
+
+
 for table in CONFIGURED.tables:
     create_typed_view(table)
     if table.source.feed == "cdc":
         create_cdc_tables(table)
+for events in CONFIGURED.events:
+    create_event_table(events)
 
 
 # A materialized view and not a streaming table: it is an aggregation over all rows, and it stays
@@ -160,4 +195,4 @@ for table in CONFIGURED.tables:
     comment="Counts of values that silver could not convert, per table, column and delivery day.",
 )
 def conversion_failures() -> DataFrame:
-    return spark.sql(conversion_failures_sql(CHECKED, CONFIGURED.tables))
+    return spark.sql(conversion_failures_sql(CHECKED, [*CONFIGURED.tables, *CONFIGURED.events]))

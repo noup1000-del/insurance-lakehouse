@@ -27,7 +27,8 @@ tombstone_days: 7
 # long as the log has rows made with it. Without it, those people would silently come back.
 erasure_key_versions: [1]
 
-# The tables that silver builds now. claim_events, at the end of this file, is not built yet.
+# The tables per entity and domain that silver builds. The event feeds at the end of this file are
+# always built.
 enabled:
   - life_customers
   - syariah_customers
@@ -118,17 +119,20 @@ domains:
     no_history: [updated_at]
     erased_by: {policy: policy_id}
 
-# One table for all entities, silver.claim_events: the format is the same everywhere. The value is the
-# path in the payload.
-claim_events:
-  key: event_id
-  columns:
-    event_id: {type: string, path: event_id}
-    event_type: {type: string, path: event_type}
-    event_ts: {type: timestamp, path: event_ts}
-    claim_id: {type: string, path: claim.claim_id}
-    policy_id: {type: string, path: claim.policy_id}
-    loss_date: {type: date, path: claim.loss.date}
-    loss_code: {type: string, path: claim.loss.code}
-    claimed_amount: {type: amount, path: claim.amounts.claimed}
-    approved_amount: {type: amount, path: claim.amounts.approved}
+# Event feeds: one table for all entities, silver.<feed>, because the format is the same everywhere. An
+# extra column `entity` says whose event it is. There is no history, because an event never changes, and
+# AUTO CDC on the key of config/domains.yml removes the duplicates.
+#   path: where the value is in the payload. Events are nested, so a name alone is not enough.
+events:
+  claim_events:
+    erased_by: {policy: policy_id}
+    columns:
+      event_id: {type: string, path: event_id}
+      event_type: {type: string, path: event_type}
+      event_ts: {type: timestamp, path: event_ts}
+      claim_id: {type: string, path: claim.claim_id}
+      policy_id: {type: string, path: claim.policy_id}
+      loss_date: {type: date, path: claim.loss.date}
+      loss_code: {type: string, path: claim.loss.code}
+      claimed_amount: {type: amount, path: claim.amounts.claimed}
+      approved_amount: {type: amount, path: claim.amounts.approved}

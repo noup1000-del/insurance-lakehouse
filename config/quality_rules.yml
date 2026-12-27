@@ -13,8 +13,10 @@
 #                {status}      the status in the payload
 #                {codes}       the valid status codes of that table, from code_mappings.yml
 #                {event_types} the known claim event types, from code_mappings.yml
-#                {value[x]}    the source field x as text; null when this source has no such field
-# applies_to:  all, tables (snapshot and cdc), snapshot, cdc, or the name of one domain or event feed
+#                {value[x]}    the source field x as text; null when this source has no such field.
+#                              A nested field is a path, such as claim.amounts.claimed
+# applies_to:  all, tables (snapshot and cdc), snapshot, cdc, or the name of one domain or event feed.
+#              A list, such as [claims, claim_events], means any of these
 # action:      quarantine = keep the row out of silver, and store it with the reason
 #              warn       = let the row through, and count it
 # deletes:     true = also check CDC delete rows. They hold only a key, so most rules skip them.
@@ -84,12 +86,12 @@ rules:
     condition: "startswith(trim(coalesce({value[premium_amount]}, {value[contribution_amount]})), '-')"
   negative_claimed_amount:   # a customer cannot claim to owe money
     action: warn
-    applies_to: claims
-    condition: "startswith(trim({value[claimed_amount]}), '-')"
+    applies_to: [claims, claim_events]   # the same amount, in a nested field of the event
+    condition: "startswith(trim(coalesce({value[claimed_amount]}, {value[claim.amounts.claimed]})), '-')"
   negative_approved_amount:   # a refused claim is 0, and money that is claimed back is a payment
     action: warn
-    applies_to: claims
-    condition: "startswith(trim({value[approved_amount]}), '-')"
+    applies_to: [claims, claim_events]
+    condition: "startswith(trim(coalesce({value[approved_amount]}, {value[claim.amounts.approved]})), '-')"
   # No rule for payments.amount, on purpose: a negative payment can be a legitimate reversal, such as
   # a refund or a bounced payment. A warning on normal business would teach people to ignore it.
 

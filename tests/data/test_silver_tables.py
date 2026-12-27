@@ -22,7 +22,9 @@ from reconciliation import count_differences
 
 from common.domains import load_domains
 from generator.config import load_config
+from generator.feeds import build_files
 from generator.simulation import simulate
+from generator.sources import load_sources
 from quality.rules import load_quality
 from silver.tables import SilverColumn, load_silver
 
@@ -30,8 +32,9 @@ pytestmark = pytest.mark.data
 ROOT = Path(__file__).parents[2]
 OUTPUT = ROOT / "generator" / "output"
 SOURCES = load_domains(ROOT / "config" / "domains.yml")
-TABLES = load_silver(ROOT / "config", SOURCES).tables
-REJECTED = {"null_key", "invalid_code", "invalid_utf8"}
+CONFIGURED = load_silver(ROOT / "config", SOURCES)
+TABLES, EVENTS = CONFIGURED.tables, CONFIGURED.events
+REJECTED = {"null_key", "invalid_code", "invalid_utf8", "unknown_event"}
 # Per domain: the columns whose change adds a version, and their names in the generator. Columns
 # that one entity does not have are skipped for that entity.
 TRACKED = {
@@ -242,12 +245,47 @@ def test_new_column_is_filled(spark, silver):
     assert row[0] == row[1] > 0
 
 
+# Proves that silver.claim_events has every event exactly once, with the right entity and values.
+# Duplicates and unknown events are added to the files only, so they are not expected here.
+def test_events_equal_the_clean_events(spark, silver):
+    (events,) = EVENTS
+    expected = set()
+    for entity in events.entities:
+        for day in simulated_days(entity):
+            for file in build_files(day, entity, load_sources()):
+                for row in file.rows if file.domain == events.name else []:
+                    claim = row["claim"]
+                    values = (
+                        claim["claim_id"],
+                        claim["policy_id"],
+                        claim["loss"]["date"],
+                        claim["loss"]["code"],
+                        claim["amounts"]["claimed"],
+                        claim["amounts"]["approved"],
+                    )
+                    texts = (None if value is None else str(value) for value in values)
+                    at = row["event_ts"][:26]  # without the time zone, which is always UTC
+                    expected.add((entity, row["event_id"], row["event_type"], at, *texts))
+    found = spark.sql(f"""
+        SELECT entity, event_id, event_type, {text_sql("event_ts")}, claim_id, policy_id,
+            loss_date::string, loss_code, claimed_amount::string, approved_amount::string
+        FROM {silver}.{events.name}""").collect()
+    rows = [tuple(row) for row in found]
+    assert len(rows) == len({row[1] for row in rows}), "an event is stored twice"
+    missing, extra = expected - set(rows), set(rows) - expected
+    assert not missing and not extra, (
+        f"{len(missing)} missing {sorted(r[:3] for r in missing)[:3]}, "
+        f"{len(extra)} extra {sorted(r[:3] for r in extra)[:3]}"
+    )
+    print(f"{len(rows)} events match: {dict(Counter(row[0] for row in rows))}")
+
+
 # The rows of one landing file that hold values. Delete rows have only a key.
 def value_rows(path):
     with path.open(encoding="utf-8", errors="replace", newline="") as file:
         if path.suffix == ".csv":
             return sum(1 for _ in csv.DictReader(file))
-        return sum(json.loads(line)["op"] != "D" for line in file)
+        return sum(json.loads(line).get("op") != "D" for line in file)
 
 
 # Proves that every good source row is counted exactly once, under its own day: the number of
@@ -255,8 +293,9 @@ def value_rows(path):
 # manifest has no fault that makes a value unreadable, so there may be no failures.
 def test_conversions_are_counted_once_per_source_row(spark, silver):
     expected = {}
-    for table in TABLES:
-        entity, domain = table.source.entity, table.source.domain
+    sources = [(t.source.entity, t.source.domain, t.columns) for t in TABLES]
+    sources += [(entity, t.name, t.columns) for t in EVENTS for entity in t.entities]
+    for entity, domain, columns in sources:
         rejected = Counter(e["file"] for e in rejected_rows(entity, domain))
         landing = OUTPUT / "landing"
         days = Counter()
@@ -264,9 +303,9 @@ def test_conversions_are_counted_once_per_source_row(spark, silver):
             file = path.relative_to(landing).as_posix()
             days[file.split("ingest_date=")[1][:10]] += value_rows(path) - rejected[file]
         for day, rows in days.items():
-            for column in table.columns:
+            for column in columns:
                 if column.type != "string" and rows:
-                    expected[f"{table.name} {day} {column.name}"] = rows
+                    expected[f"{entity}_{domain} {day} {column.name}"] = rows
     counts = spark.table(f"{silver}.conversion_failures").collect()
     found = {f"{r.entity}_{r.domain} {r.day} {r.column_name}": r.checked_rows for r in counts}
     assert len(found) == len(counts), "a table, day and column is counted twice"

@@ -10,11 +10,15 @@ Steps:
 4. Make the SQL file with the flows for snapshot feeds (scripts/generate_snapshot_sql.py).
 5. Make the query that counts the values that could not be converted.
 
+There are two kinds of tables. A SilverTable belongs to one entity and domain. An EventTable holds
+one event feed for all entities, because the format of the events is the same everywhere.
+
 The same typing is used for both feeds: a stream for CDC, a batch read for snapshots.
 
 Exam §1: modular project structure (metadata-driven pipelines). Exam §3: VARIANT.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -120,18 +124,75 @@ class SilverTable:
         """SQL that is true for the rows of this table that passed the quality gate."""
         return f"{is_table(self.source)} AND size(_quarantine_reasons) = 0"
 
-    def erasure_hash(self, scope: str, version: int) -> str:
-        """SQL for the hash of this row's customer or policy, as it is stored in the erasure log.
+    @property
+    def entities(self) -> list[str]:
+        return [self.source.entity]
 
-        - secret() reads the key from a secret scope, so it is never in the code or the settings.
-        - hmac() makes a SHA-256 hash that nobody can recalculate without that key.
-        - The entity is part of the text, because all entities use the same ID ranges.
-
-        Exam §6: pseudonymization (keyed hashes, secret scopes).
-        """
+    @property
+    def erasure_text(self) -> str:
+        """SQL for the text that is hashed: entity, kind of key, and ID."""
         kind, column = self.erased_by
-        text = f"concat('{self.source.entity}:{kind}:', {column})"
-        return f"hex(hmac(secret('{scope}', 'erasure-hmac-v{version}'), {text}))"
+        return f"concat('{self.source.entity}:{kind}:', {column})"
+
+
+@dataclass(frozen=True)
+class EventTable:
+    """One event feed for all entities in one table, such as silver.claim_events.
+
+    It has the same properties as a SilverTable where the pipeline needs them. An event never
+    changes, so there is no history, no delete, and no list of untracked columns.
+    """
+
+    name: str  # the feed in config/domains.yml, and the name of the table
+    entities: list[str]
+    key: str
+    columns: list[SilverColumn]
+    erased_by: tuple[str, str]
+
+    @property
+    def view(self) -> str:
+        return f"typed_{self.name}"
+
+    @property
+    def select_list(self) -> list[str]:
+        """The entity, the typed columns and the sequence, for selectExpr().
+
+        The entity comes from the landing folder and not from the payload, so that a source cannot
+        write into the rows of another entity.
+
+        The sequence is the load time and not event_ts. AUTO CDC does not support a sequence that is
+        null, and event_ts can be null when it cannot be read. An event never changes, so the order
+        does not matter: copies of one event are the same.
+        """
+        typed = [f"{column.sql} AS {column.name}" for column in self.columns]
+        return ["entity", *typed, f"_ingested_at AS {SEQUENCE}"]
+
+    @property
+    def good_rows(self) -> str:
+        """SQL that is true for the events of the known entities that passed the quality gate."""
+        entities = ", ".join(f"'{entity}'" for entity in self.entities)
+        return (
+            f"entity IN ({entities}) AND event_type = '{self.name}'"
+            " AND size(_quarantine_reasons) = 0"
+        )
+
+    @property
+    def erasure_text(self) -> str:
+        """The same text as for a SilverTable, but the entity differs per row."""
+        kind, column = self.erased_by
+        return f"concat(entity, ':{kind}:', {column})"
+
+
+def erasure_hash(table: SilverTable | EventTable, scope: str, version: int) -> str:
+    """SQL for the hash of a row's customer or policy, as it is stored in the erasure log.
+
+    - secret() reads the key from a secret scope, so it is never in the code or the settings.
+    - hmac() makes a SHA-256 hash that nobody can recalculate without that key.
+    - The entity is part of the text, because all entities use the same ID ranges.
+
+    Exam §6: pseudonymization (keyed hashes, secret scopes).
+    """
+    return f"hex(hmac(secret('{scope}', 'erasure-hmac-v{version}'), {table.erasure_text}))"
 
 
 @dataclass(frozen=True)
@@ -139,8 +200,25 @@ class SilverConfig:
     """Everything from config/silver.yml that the pipeline needs, after the checks."""
 
     tables: list[SilverTable]
+    events: list[EventTable]
     tombstone_days: int
     key_versions: list[int]
+
+
+def _event_table(name: str, spec: dict[str, Any], sources: list[SourceTable]) -> EventTable:
+    """One event feed. Events are nested, so config gives the path in the payload per column."""
+    feeds = [source for source in sources if source.feed == "event" and source.domain == name]
+    if not feeds:
+        raise ValueError(f"silver.yml: {name!r} is no event feed in domains.yml")
+    # Every entity has the same format, so the first one gives the SQL for all of them.
+    source = feeds[0]
+    columns = [
+        SilverColumn(column, field["type"], source.value(field["path"]))
+        for column, field in spec["columns"].items()
+    ]
+    key = next(column.name for column in columns if column.raw == source.value(source.key))
+    ((kind, by),) = spec["erased_by"].items()
+    return EventTable(name, [feed.entity for feed in feeds], key, columns, (kind, by))
 
 
 def _table(raw: dict[str, Any], mappings: dict[str, Any], source: SourceTable) -> SilverTable:
@@ -169,7 +247,8 @@ def parse_silver(
     if unknown := set(raw["enabled"]) - set(known):
         raise ValueError(f"silver.yml: enabled holds unknown tables {sorted(unknown)}")
     tables = [_table(raw, mappings, known[name]) for name in raw["enabled"]]
-    return SilverConfig(tables, raw["tombstone_days"], raw["erasure_key_versions"])
+    events = [_event_table(name, spec, sources) for name, spec in raw["events"].items()]
+    return SilverConfig(tables, events, raw["tombstone_days"], raw["erasure_key_versions"])
 
 
 def load_silver(folder: Path, sources: list[SourceTable]) -> SilverConfig:
@@ -271,7 +350,7 @@ def snapshot_flows_sql(tables: list[SilverTable], gap_days: int) -> str:
     return SNAPSHOT_HEADER + "".join(flows)
 
 
-def conversion_failures_sql(events: str, tables: list[SilverTable]) -> str:
+def conversion_failures_sql(events: str, tables: Sequence[SilverTable | EventTable]) -> str:
     """SQL that counts per table, day and column how many values could not be converted.
 
     It reads the checked events and not the typed views. The gate has every source row exactly once,
@@ -283,7 +362,8 @@ def conversion_failures_sql(events: str, tables: list[SilverTable]) -> str:
     2. checked_rows counts them all and failed_rows only the failures. Without checked_rows, a
        count of 0 could also mean that nothing was checked.
 
-    Text columns are left out, because they are not converted. Delete rows hold only a key.
+    Text columns are left out, because they are not converted. Delete rows hold only a key. Events
+    have no operation, and IS DISTINCT FROM keeps those.
 
     Exam §3: aggregations, inline.
     """
@@ -295,8 +375,7 @@ def conversion_failures_sql(events: str, tables: list[SilverTable]) -> str:
             if column.type != "string"
         )
         counts.append(f"""
-        SELECT '{table.source.entity}' AS entity, '{table.source.domain}' AS domain,
-            ingest_date AS day, column_name,
+        SELECT entity, event_type AS domain, ingest_date AS day, column_name,
             count(*) AS checked_rows, count_if(failed) AS failed_rows
         FROM {events}, LATERAL inline(array({checks}))
         WHERE {table.good_rows} AND operation IS DISTINCT FROM 'D'
