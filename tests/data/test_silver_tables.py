@@ -58,6 +58,23 @@ TRACKED = {
         "vehicle_plate": "vehicle_plate",
         "property_address": "property_address",
     },
+    "claims": {
+        "policy_id": "policy_id",
+        "loss_date": "loss_date",
+        "reported_date": "reported_date",
+        "status": "status",
+        "loss_code": "loss_code",
+        "claimed_amount": "claimed_amount",
+        "approved_amount": "approved_amount",
+    },
+    "payments": {
+        "policy_id": "policy_id",
+        "due_date": "due_date",
+        "paid_date": "paid_date",
+        "amount": "amount",
+        "method": "method",
+        "status": "status",
+    },
 }
 
 

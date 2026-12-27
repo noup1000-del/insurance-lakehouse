@@ -1,6 +1,6 @@
 # ADR 0005: Silver with typed tables and history
 
-- **Status:** Accepted. Built so far: the customers and policies of all entities, with their history, and `conversion_failures`
+- **Status:** Accepted. Built: the twelve tables with their history, and `conversion_failures`. Not built yet: `claim_events`
 - **Date:** 2026-12-26
 
 ## Context
@@ -85,7 +85,7 @@ Every flow leaves out the keys in `governance.erasure_log` with a left anti join
 
 ## Test results
 
-Tested in dev on 2026-12-27 with 30 days of customers and policies of all three entities. The expected tables were calculated in Python from the generator's own data, without the rejected rows ([test](../../tests/data/test_silver_tables.py)).
+Tested in dev on 2026-12-27 with the 30 days of all twelve tables. The expected tables were calculated in Python from the generator's own data, without the rejected rows ([test](../../tests/data/test_silver_tables.py)).
 
 | Test | Result |
 |---|---|
@@ -93,15 +93,18 @@ Tested in dev on 2026-12-27 with 30 days of customers and policies of all three 
 | 2. Column without history | **Adds no version**, for both methods. The arrival of `loyalty_tier` on day 10 gave Life no extra versions |
 | 5. Final state | **Equal**, for the current rows and for every version with its start and end: see the table below |
 | Amounts | **No failures.** The change of General from `1500000` to `1.500.000` on day 15 gave no extra versions |
-| `conversion_failures` | The checked rows equal the landing files minus the rejected rows, per day and column, for all six tables. No failures, as the manifest says |
+| Full refresh of `checked_events` | The CDC flows read all rows again, and **every table stayed the same** |
+| `conversion_failures` | The checked rows equal the landing files minus the rejected rows, per day and column, for all twelve tables. No failures, as the manifest says |
 | SQL snapshot flow on a Python temporary view | **Works.** A temporary flow loaded three Life days in order, with a date as `__START_AT` and no false deletes |
 
 | Current rows / versions | Life | Syariah | General |
 |---|---|---|---|
 | Customers | 2,142 / 2,744 | 2,136 / 2,748 | 2,135 / 2,752 |
 | Policies | 2,784 / 2,990 | 2,835 / 3,075 | 2,815 / 3,944 |
+| Claims | 206 / 711 | 252 / 826 | 174 / 597 |
+| Payments | 9,823 / 12,618 | 10,026 / 12,895 | 4,430 / 6,054 |
 
-The first load of 30 days of `life_policies` took about three minutes, because the days are loaded one by one. A normal run loads one day.
+The first load of 30 days of a Life table takes about three minutes, because the days are loaded one by one. Several tables load at the same time. A normal run loads one day.
 
 Tests 3 and 4 need prepared data. They ran on the same day with the real pipeline code, for customers only, in schemas of their own ([experiments/silver](../../experiments/silver)):
 

@@ -132,3 +132,101 @@ WITH VERSION (
 KEYS (policy_id)
 STORED AS SCD TYPE 2
 TRACK HISTORY ON * EXCEPT (updated_at);
+
+CREATE OR REFRESH STREAMING TABLE ${insurance.silver_schema}.life_claims
+COMMENT 'Current claims of life. Contains personal data.';
+
+CREATE FLOW life_claims_flow AS AUTO CDC INTO ${insurance.silver_schema}.life_claims
+FROM SNAPSHOT (
+    SELECT * EXCEPT (_operation, _sequence_ts, _day) FROM typed_life_claims
+    WHERE _day BETWEEN date_sub((SELECT version FROM current_snapshot_version()), 3)
+                   AND (SELECT version FROM current_snapshot_version())
+    QUALIFY row_number() OVER (PARTITION BY claim_id ORDER BY _day DESC) = 1
+)
+WITH VERSION (
+    -- LIMIT 1 comes before the check on is_accepted. The other way round, a refused day would be
+    -- skipped instead of waited for.
+    SELECT day AS version FROM (
+        SELECT day, is_accepted FROM ${insurance.bronze_schema}.snapshot_days
+        WHERE entity = 'life' AND domain = 'claims' AND (
+            NOT EXISTS (SELECT 1 FROM last_snapshot_version())
+            OR day > (SELECT version FROM last_snapshot_version()))
+        ORDER BY day LIMIT 1)
+    WHERE is_accepted
+)
+KEYS (claim_id)
+STORED AS SCD TYPE 1;
+
+CREATE OR REFRESH STREAMING TABLE ${insurance.silver_schema}.life_claims_history
+COMMENT 'Every version of the claims of life, valid from __START_AT until __END_AT (null = current). Contains personal data.';
+
+CREATE FLOW life_claims_history_flow AS AUTO CDC INTO ${insurance.silver_schema}.life_claims_history
+FROM SNAPSHOT (
+    SELECT * EXCEPT (_operation, _sequence_ts, _day) FROM typed_life_claims
+    WHERE _day BETWEEN date_sub((SELECT version FROM current_snapshot_version()), 3)
+                   AND (SELECT version FROM current_snapshot_version())
+    QUALIFY row_number() OVER (PARTITION BY claim_id ORDER BY _day DESC) = 1
+)
+WITH VERSION (
+    -- LIMIT 1 comes before the check on is_accepted. The other way round, a refused day would be
+    -- skipped instead of waited for.
+    SELECT day AS version FROM (
+        SELECT day, is_accepted FROM ${insurance.bronze_schema}.snapshot_days
+        WHERE entity = 'life' AND domain = 'claims' AND (
+            NOT EXISTS (SELECT 1 FROM last_snapshot_version())
+            OR day > (SELECT version FROM last_snapshot_version()))
+        ORDER BY day LIMIT 1)
+    WHERE is_accepted
+)
+KEYS (claim_id)
+STORED AS SCD TYPE 2
+TRACK HISTORY ON * EXCEPT (updated_at);
+
+CREATE OR REFRESH STREAMING TABLE ${insurance.silver_schema}.life_payments
+COMMENT 'Current payments of life. Contains personal data.';
+
+CREATE FLOW life_payments_flow AS AUTO CDC INTO ${insurance.silver_schema}.life_payments
+FROM SNAPSHOT (
+    SELECT * EXCEPT (_operation, _sequence_ts, _day) FROM typed_life_payments
+    WHERE _day BETWEEN date_sub((SELECT version FROM current_snapshot_version()), 3)
+                   AND (SELECT version FROM current_snapshot_version())
+    QUALIFY row_number() OVER (PARTITION BY payment_id ORDER BY _day DESC) = 1
+)
+WITH VERSION (
+    -- LIMIT 1 comes before the check on is_accepted. The other way round, a refused day would be
+    -- skipped instead of waited for.
+    SELECT day AS version FROM (
+        SELECT day, is_accepted FROM ${insurance.bronze_schema}.snapshot_days
+        WHERE entity = 'life' AND domain = 'payments' AND (
+            NOT EXISTS (SELECT 1 FROM last_snapshot_version())
+            OR day > (SELECT version FROM last_snapshot_version()))
+        ORDER BY day LIMIT 1)
+    WHERE is_accepted
+)
+KEYS (payment_id)
+STORED AS SCD TYPE 1;
+
+CREATE OR REFRESH STREAMING TABLE ${insurance.silver_schema}.life_payments_history
+COMMENT 'Every version of the payments of life, valid from __START_AT until __END_AT (null = current). Contains personal data.';
+
+CREATE FLOW life_payments_history_flow AS AUTO CDC INTO ${insurance.silver_schema}.life_payments_history
+FROM SNAPSHOT (
+    SELECT * EXCEPT (_operation, _sequence_ts, _day) FROM typed_life_payments
+    WHERE _day BETWEEN date_sub((SELECT version FROM current_snapshot_version()), 3)
+                   AND (SELECT version FROM current_snapshot_version())
+    QUALIFY row_number() OVER (PARTITION BY payment_id ORDER BY _day DESC) = 1
+)
+WITH VERSION (
+    -- LIMIT 1 comes before the check on is_accepted. The other way round, a refused day would be
+    -- skipped instead of waited for.
+    SELECT day AS version FROM (
+        SELECT day, is_accepted FROM ${insurance.bronze_schema}.snapshot_days
+        WHERE entity = 'life' AND domain = 'payments' AND (
+            NOT EXISTS (SELECT 1 FROM last_snapshot_version())
+            OR day > (SELECT version FROM last_snapshot_version()))
+        ORDER BY day LIMIT 1)
+    WHERE is_accepted
+)
+KEYS (payment_id)
+STORED AS SCD TYPE 2
+TRACK HISTORY ON * EXCEPT (updated_at);
