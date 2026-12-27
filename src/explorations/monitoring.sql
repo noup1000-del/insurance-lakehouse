@@ -1,0 +1,81 @@
+-- Queries to follow the cost, the runs and the use of the lakehouse (ADR 0008).
+--
+-- Place in the flow: none. The pipeline does not load this folder. Run one query at a time in the SQL
+-- editor, which asks for a value for every :name.
+--   :catalog      insurance_dev
+--   :pipeline_id  from the URL of the pipeline, or `databricks bundle summary -t dev`
+--
+-- System tables are made by Databricks and are read-only. They are some hours behind, so they are not
+-- meant to follow a run that is busy. For that, use the UI or scripts/report_runs.py.
+--
+-- Exam §4: system tables (billing, lakeflow, access), pipeline event log.
+
+-- 1. DBUs per job, pipeline or other product in the last 7 days, most expensive first.
+-- lakeflow.jobs and lakeflow.pipelines hold one row per change of the settings, so QUALIFY keeps the
+-- newest. Without it, a job that was changed ten times would count ten times.
+-- A job named ssh-server-bootstrap is the connection of VS Code to Databricks compute. It costs DBUs for
+-- as long as it is open.
+-- To get money instead of DBUs, join system.billing.list_prices on sku_name and the period. That table
+-- does not work on Free Edition.
+WITH jobs AS (
+    SELECT job_id, name FROM system.lakeflow.jobs
+    QUALIFY row_number() OVER (PARTITION BY workspace_id, job_id ORDER BY change_time DESC) = 1),
+pipelines AS (
+    SELECT pipeline_id, name FROM system.lakeflow.pipelines
+    QUALIFY row_number() OVER (PARTITION BY workspace_id, pipeline_id ORDER BY change_time DESC) = 1)
+SELECT billing_origin_product AS product, coalesce(jobs.name, pipelines.name, usage_metadata.job_name) AS name,
+    round(sum(usage_quantity), 2) AS dbus
+FROM system.billing.usage
+LEFT JOIN jobs ON usage_metadata.job_id = jobs.job_id
+LEFT JOIN pipelines ON usage_metadata.dlt_pipeline_id = pipelines.pipeline_id
+WHERE usage_unit = 'DBU' AND usage_date >= current_date() - INTERVAL 7 DAYS
+GROUP BY ALL ORDER BY dbus DESC;
+
+-- 2. Runs per task in the last 7 days: how often, how often failed, and how long.
+-- A long run has one row per hour, so first add those up per run. result_state is only filled in the
+-- last of them.
+WITH runs AS (
+    SELECT job_id, task_key, run_id, max(result_state) AS result,
+        sum(timestampdiff(SECOND, period_start_time, period_end_time)) AS seconds
+    FROM system.lakeflow.job_task_run_timeline
+    WHERE period_start_time >= current_date() - INTERVAL 7 DAYS
+    GROUP BY ALL)
+SELECT job_id, task_key, count(*) AS runs, count_if(result NOT IN ('SUCCEEDED', 'SKIPPED')) AS not_succeeded,
+    round(avg(seconds)) AS average_seconds, max(seconds) AS longest_seconds
+FROM runs GROUP BY ALL ORDER BY job_id, task_key;
+
+-- 3. Who read tables with personal data in the last 7 days. Before compute reads a table, it asks Unity
+-- Catalog for temporary access to the files, and that request is in the audit log.
+-- Gold is not in the list: it holds no direct personal data (ADR 0006).
+-- A reader that is an ID and not an email address is a service. Predictive optimization is one: it reads
+-- and writes tables to maintain them, and has the same ID in system.billing.usage.
+-- Gotcha: the result holds email addresses. Do not send it by email or put it in the repo.
+-- Exam §6: auditing.
+SELECT user_identity.email AS who, split_part(request_params.table_full_name, '.', 2) AS schema_name,
+    count(DISTINCT request_params.table_full_name) AS tables, count(*) AS requests, max(event_time) AS last_time
+FROM system.access.audit
+WHERE event_date >= current_date() - INTERVAL 7 DAYS
+  AND service_name = 'unityCatalog' AND action_name = 'generateTemporaryTableCredential'
+  AND split_part(request_params.table_full_name, '.', 1) = :catalog
+  AND split_part(request_params.table_full_name, '.', 2) IN ('bronze', 'quarantine', 'silver', 'governance')
+GROUP BY ALL ORDER BY requests DESC;
+
+-- 4. How many rows broke each quality rule, per update of the pipeline. The event log has these counts
+-- because of @dp.expect_all in the gate. Only the owner of the pipeline can read the event log.
+-- `details` is JSON text, and the colon reads a field from it.
+SELECT origin.update_id, min(timestamp) AS time, rule.name AS rule,
+    sum(rule.passed_records) AS passed, sum(rule.failed_records) AS failed
+FROM event_log(:pipeline_id)
+LATERAL VIEW explode(from_json(details:flow_progress.data_quality.expectations,
+    'array<struct<name: string, passed_records: bigint, failed_records: bigint>>')) AS rule
+WHERE event_type = 'flow_progress'
+GROUP BY ALL HAVING failed > 0 ORDER BY time DESC, failed DESC;
+
+-- 5. Updates of the pipeline in the last 7 days: who started them, how they ended, and how long.
+-- request_id stays the same when Databricks tries an update again, so attempts > 1 means a retry.
+SELECT request_id, min(trigger_type) AS started_by, count(DISTINCT update_id) AS attempts,
+    max_by(result_state, period_end_time) AS result, min(period_start_time) AS started,
+    timestampdiff(SECOND, min(period_start_time), max(period_end_time)) AS seconds
+FROM system.lakeflow.pipeline_update_timeline
+WHERE pipeline_id = :pipeline_id AND period_start_time >= current_date() - INTERVAL 7 DAYS
+GROUP BY request_id ORDER BY started DESC;
