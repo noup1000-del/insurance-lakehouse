@@ -36,8 +36,14 @@ from pathlib import Path
 from pyspark import pipelines as dp
 from pyspark.sql import DataFrame
 
-from bronze.raw_events import CORRUPT, RAW_EVENTS_SCHEMA, RESCUED, from_csv_rows, from_json_rows
-from common.domains import load_domains
+from utilities.bronze_events import (
+    CORRUPT,
+    RAW_EVENTS_SCHEMA,
+    RESCUED,
+    from_csv_rows,
+    from_json_rows,
+)
+from utilities.domains import load_domains
 
 # Pipeline `configuration` fills these keys, which the bundle sets per target
 # (dev/prod = separate catalogs and volumes), so nothing is hard-coded.

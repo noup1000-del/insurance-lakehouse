@@ -4,7 +4,8 @@ Place in the flow: silver -> gold. Reads the history tables of silver, and the e
 `bronze.checked_events`.
 
 Steps:
-1. gold/dimensions.py makes a definition and a query per dimension from config/gold.yml.
+1. utilities/gold_dimensions.py makes a definition and a query per dimension from
+   config/gold.yml.
 2. Each becomes a materialized view: `gold.dim_date`, `dim_entity`, `dim_product`,
    `dim_customer` and `dim_policy`.
 
@@ -25,8 +26,8 @@ from pathlib import Path
 from pyspark import pipelines as dp
 from pyspark.sql import DataFrame
 
-from common.domains import load_domains
-from gold.dimensions import Dimension, load_dimensions
+from utilities.domains import load_domains
+from utilities.gold_dimensions import Dimension, load_dimensions
 
 # Set by resources/pipelines.yml, which gets them from the bundle variables of the target.
 CHECKED = spark.conf.get("insurance.bronze_schema") + ".checked_events"

@@ -11,9 +11,9 @@ import pytest
 import yaml
 from amount_cases import AMOUNTS
 
-from common.domains import load_domains
-from quality.rules import load_quality
-from silver.tables import (
+from utilities.domains import load_domains
+from utilities.quality_rules import load_quality
+from utilities.silver_tables import (
     AMOUNT,
     SilverColumn,
     conversion_failures_sql,
@@ -158,7 +158,8 @@ def test_unknown_table_is_refused():
 def test_generated_sql_is_up_to_date():
     gap_days = load_quality(CONFIG / "quality_rules.yml", SOURCES).gap_days
     expected = snapshot_flows_sql(load_silver(CONFIG, SOURCES).tables, gap_days)
-    committed = CONFIG.parent / "src" / "silver" / "pipeline" / "snapshot_tables.sql"
+    folder = CONFIG.parent / "src" / "transformations" / "03_silver"
+    committed = folder / "snapshot_tables.sql"
     assert committed.read_text(encoding="utf-8") == expected
 
 

@@ -10,7 +10,8 @@ Steps:
    Silver waits at the first day that was not accepted, and an alert reports it
    (resources/monitoring.yml).
 
-The rules are in config/quality_rules.yml; quality/rules.py turns them into SQL.
+The rules are in config/quality_rules.yml; utilities/quality_rules.py turns them
+into SQL.
 
 Why not simply @dp.expect_or_drop: it drops a bad row but does not store it, or say which rule it
 broke. Here nothing is lost: every bronze row is either on its way to silver or in quarantine.
@@ -26,8 +27,8 @@ from pathlib import Path
 from pyspark import pipelines as dp
 from pyspark.sql import DataFrame
 
-from common.domains import is_table, load_domains
-from quality.rules import (
+from utilities.domains import is_table, load_domains
+from utilities.quality_rules import (
     UNKNOWN_SOURCE,
     broken_rules_sql,
     expectations,

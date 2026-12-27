@@ -1,6 +1,6 @@
 """Turn config/gold.yml into the SQL of the gold dimensions (ADR 0006).
 
-Place in the flow: silver -> gold. pipeline/dimensions.py runs what is made here. Everything here is
+Place in the flow: silver -> gold. 04_gold/dimensions.py runs what is made here. Everything here is
 config in, SQL text out, so it can be tested without Spark.
 
 Steps:
@@ -22,7 +22,7 @@ from typing import Any
 
 import yaml
 
-from common.domains import SourceTable
+from utilities.domains import SourceTable
 
 # The first version of a record is extended to this day, and the current version has no end. Real
 # dates and not null, so that a join needs only: valid_from <= date AND date < valid_to.
@@ -111,6 +111,19 @@ def key_sql(*parts: str) -> str:
     Gotcha: the types count too. The same moment as DATE and as TIMESTAMP gives two hashes.
     """
     return f"xxhash64({', '.join(parts)})"
+
+
+def erased_sql(events: str) -> str:
+    """SQL for the people with an erasure request, as entity and customer_id.
+
+    Temporary: the erasure job will remove closed requests from bronze, and before that, this must
+    read governance.erasure_log instead (docs/backlog.md). It is the only place to change.
+
+    Exam §6: right to erasure.
+    """
+    return f"""
+            SELECT DISTINCT entity, payload:customer_id::string AS customer_id FROM {events}
+            WHERE event_type = 'erasure_requests' AND size(_quarantine_reasons) = 0"""
 
 
 def _text_rows(rows: list[list[str]]) -> str:
@@ -222,9 +235,7 @@ def history_dimension(
     )
     query = f"""
         WITH versions AS ({versions}),
-        erased AS (
-            SELECT DISTINCT entity, payload:customer_id::string AS customer_id FROM {events}
-            WHERE event_type = 'erasure_requests' AND size(_quarantine_reasons) = 0),
+        erased AS ({erased_sql(events)}),
         per_day AS (
             SELECT versions.* FROM versions LEFT ANTI JOIN erased
                 ON versions.entity = erased.entity AND versions.customer_id = erased.customer_id

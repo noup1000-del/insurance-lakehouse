@@ -14,8 +14,8 @@ from pathlib import Path
 import pytest
 from reconciliation import count_differences
 
-from common.domains import load_domains
-from quality.rules import UNKNOWN_SOURCE, broken_rules_sql, load_codes, load_quality
+from utilities.domains import load_domains
+from utilities.quality_rules import UNKNOWN_SOURCE, broken_rules_sql, load_codes, load_quality
 
 pytestmark = pytest.mark.data
 ROOT = Path(__file__).parents[2]

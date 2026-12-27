@@ -18,10 +18,10 @@ Where this project covers the objectives of the [Databricks Certified Data Engin
 | Project structure for bundles | [databricks.yml](../databricks.yml), [src](../src/) | covered |
 | Library conflicts and failed installs | `exercises/dependencies` | exercise |
 | UDFs: Python, pandas, SQL, Unity Catalog | `exercises/udfs`; the masks of §6 are SQL functions in Unity Catalog | exercise |
-| Streaming with Lakeflow Pipelines and Auto Loader | [raw_events.py](../src/bronze/pipeline/raw_events.py) | covered |
+| Streaming with Lakeflow Pipelines and Auto Loader | [raw_events.py](../src/transformations/01_bronze/raw_events.py) | covered |
 | Lakeflow Jobs through UI, API and CLI | [monitoring.yml](../resources/monitoring.yml) runs from the CLI; still to do: a schedule, and a run through the API | planned |
-| Streaming table or materialized view | [gate.py](../src/quality/pipeline/gate.py), at `snapshot_days` | covered |
-| AUTO CDC, SCD type 1 and 2 | [entity_tables.py](../src/silver/pipeline/entity_tables.py); from snapshots in [snapshot_tables.sql](../src/silver/pipeline/snapshot_tables.sql); removing duplicate events with `claim_events`; [ADR 0005](adr/0005-silver.md) | covered |
+| Streaming table or materialized view | [gate.py](../src/transformations/02_quality/gate.py), at `snapshot_days` | covered |
+| AUTO CDC, SCD type 1 and 2 | [entity_tables.py](../src/transformations/03_silver/entity_tables.py); from snapshots in [snapshot_tables.sql](../src/transformations/03_silver/snapshot_tables.sql); removing duplicate events with `claim_events`; [ADR 0005](adr/0005-silver.md) | covered |
 | Structured Streaming or declarative pipelines | `exercises/streaming-state` | exercise |
 | If/Else and For Each in jobs | Daily job: For Each entity, run the checks; If/Else on refused snapshots | planned |
 | Compute, environments, retries | Erasure job: serverless environment, no automatic retries. High memory *(check)* | planned |
@@ -32,8 +32,8 @@ Where this project covers the objectives of the [Databricks Certified Data Engin
 
 | Objective | Where | Status |
 |---|---|---|
-| File formats and message buses | [raw_events.py](../src/bronze/pipeline/raw_events.py) reads CSV and JSON; the other formats in `exercises/file-formats`. Kafka *(check)* | exercise |
-| Incremental CDC into Delta or Iceberg | [entity_tables.py](../src/silver/pipeline/entity_tables.py) | covered |
+| File formats and message buses | [raw_events.py](../src/transformations/01_bronze/raw_events.py) reads CSV and JSON; the other formats in `exercises/file-formats`. Kafka *(check)* | exercise |
+| Incremental CDC into Delta or Iceberg | [entity_tables.py](../src/transformations/03_silver/entity_tables.py) | covered |
 | Database CDC with Lakeflow Connect | Needs classic compute: [study note](../exercises/study-notes.md) | not possible |
 | OpenSharing and Clean Rooms | Share gold totals with a reinsurer *(check)*. Clean Rooms are not possible: [study note](../exercises/study-notes.md) | planned |
 | Lakehouse Federation | Migration phase: the legacy Postgres database *(check)* | planned |
@@ -42,10 +42,10 @@ Where this project covers the objectives of the [Databricks Certified Data Engin
 
 | Objective | Where | Status |
 |---|---|---|
-| Window functions, joins, aggregations | Silver and its gate: `lag()` in [rules.py](../src/quality/rules.py), `row_number()` with `QUALIFY` in [snapshot_tables.sql](../src/silver/pipeline/snapshot_tables.sql), a broadcast anti join in [entity_tables.py](../src/silver/pipeline/entity_tables.py), counts per group in [tables.py](../src/silver/tables.py). Gold adds joins on a period | covered |
-| VARIANT | Storing: [raw_events.py](../src/bronze/raw_events.py), [ADR 0002](adr/0002-multiplex-bronze.md). Reading, also nested fields: [tables.py](../src/silver/tables.py), [silver.yml](../config/silver.yml) | covered |
+| Window functions, joins, aggregations | Silver and its gate: `lag()` in [quality_rules.py](../src/utilities/quality_rules.py), `row_number()` with `QUALIFY` in [snapshot_tables.sql](../src/transformations/03_silver/snapshot_tables.sql), a broadcast anti join in [entity_tables.py](../src/transformations/03_silver/entity_tables.py), counts per group in [silver_tables.py](../src/utilities/silver_tables.py). Gold adds joins on a period | covered |
+| VARIANT | Storing: [bronze_events.py](../src/utilities/bronze_events.py), [ADR 0002](adr/0002-multiplex-bronze.md). Reading, also nested fields: [silver_tables.py](../src/utilities/silver_tables.py), [silver.yml](../config/silver.yml) | covered |
 | AI functions, `ai_query` | Silver: classify a claim description, which the generator must add first. `ai_query` works on Free Edition, see below | planned |
-| Expectations: quarantine, drop, fail | [gate.py](../src/quality/pipeline/gate.py), [ADR 0004](adr/0004-quarantine-and-snapshots.md) | covered |
+| Expectations: quarantine, drop, fail | [gate.py](../src/transformations/02_quality/gate.py), [ADR 0004](adr/0004-quarantine-and-snapshots.md) | covered |
 
 **Test of `ai_query` on Free Edition (2026-12-27):** it works on the serverless SQL warehouse. Six invented claims were classified correctly as motor, property or travel by `gpt-oss-20b`, `llama-3-3-70b` and `gemma-3-12b`; `ai_classify` did the same. Not tested: inside a pipeline, and how many rows the quota allows. To remember when building:
 
@@ -67,7 +67,7 @@ Where this project covers the objectives of the [Databricks Certified Data Engin
 
 | Objective | Where | Status |
 |---|---|---|
-| Managed tables, Predictive Optimization, Liquid Clustering | Performance phase; bronze [is clustered](../src/bronze/pipeline/raw_events.py) | planned |
+| Managed tables, Predictive Optimization, Liquid Clustering | Performance phase; bronze [is clustered](../src/transformations/01_bronze/raw_events.py) | planned |
 | Deletion vectors, Liquid Clustering, `CLUSTER BY AUTO` | Gold facts; deletion vectors in [ADR 0003](adr/0003-right-to-erasure.md) | planned |
 | Caching | `exercises/table-layout` | exercise |
 | Change Data Feed | Silver claims to a table of status changes in gold | planned |
@@ -105,4 +105,4 @@ Where this project covers the objectives of the [Databricks Certified Data Engin
 | Objective | Where | Status |
 |---|---|---|
 | Table layout, clustering, compaction | Gold facts, clustered on the keys they are joined by | planned |
-| Dimensional model, materialized views, metric views | Gold: star schema, KPIs, claims ratio as metric view ([ADR 0006](adr/0006-gold.md)). The [dimensions](../src/gold/dimensions.py) exist: SCD2, hash keys, informational primary keys, unknown member | planned |
+| Dimensional model, materialized views, metric views | Gold: star schema, KPIs, claims ratio as metric view ([ADR 0006](adr/0006-gold.md)). The [dimensions](../src/utilities/gold_dimensions.py) and [facts](../src/utilities/gold_facts.py) exist: SCD2, hash keys, informational primary and foreign keys, unknown member. The metric view is still to do | planned |

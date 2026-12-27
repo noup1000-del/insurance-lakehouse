@@ -12,10 +12,10 @@ import pytest
 import yaml
 from event_fields import event_fields
 
-from common.domains import load_domains
 from generator.feeds import EVENT_TYPES
 from generator.sources import load_sources
-from quality.rules import (
+from utilities.domains import load_domains
+from utilities.quality_rules import (
     broken_rules_sql,
     expectations,
     load_codes,

@@ -1,6 +1,6 @@
 """Turn config/silver.yml into the SQL and settings of the silver tables (ADR 0005).
 
-Place in the flow: quality gate -> silver. pipeline/entity_tables.py runs what is made here.
+Place in the flow: quality gate -> silver. 03_silver/entity_tables.py runs what is made here.
 Everything here is config in, SQL text out, so it can be tested without Spark.
 
 Steps:
@@ -25,7 +25,7 @@ from typing import Any
 
 import yaml
 
-from common.domains import SourceTable, is_table
+from utilities.domains import SourceTable, is_table
 
 # Columns that steer AUTO CDC but do not belong in silver. The underscore keeps them apart from
 # source columns.
@@ -267,7 +267,7 @@ SNAPSHOT_HEADER = """\
 -- 0005).
 --
 -- Place in the flow: quality gate -> silver -> gold. It reads the temporary view typed_<table> of
--- src/silver/pipeline/entity_tables.py: good rows only, typed, and without erased people.
+-- src/transformations/03_silver/entity_tables.py: good rows only, typed, and without erased people.
 --
 -- Why SQL: the version query exists only in SQL. A Python function may not read a table of its own
 -- pipeline. SQL cannot loop over config, so this file is generated, and a unit test checks that

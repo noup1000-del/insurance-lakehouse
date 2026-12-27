@@ -75,6 +75,8 @@ A scheduled job, at most once a day and only when there are open requests:
 5. **Purge:** `REORG TABLE ... APPLY (PURGE)` on each changed table. Deletion vectors are on, so `DELETE` only marks rows as removed.
 6. **Verify**, including the event log (section 7), and record the completion time in the log.
 
+**Before the first request is closed, gold must filter on this log.** It now uses the requests in bronze, because the log is still empty ([ADR 0006](0006-gold.md), section 1).
+
 When the request is closed, the erasure request itself and the source's delete rows for the customer and policies are removed from landing and bronze as well. They contain plain IDs, which would undo the hashing in the log. From then on, the log is the proof that the erasure happened.
 
 ### 4. Streaming readers
