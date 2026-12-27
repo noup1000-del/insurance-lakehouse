@@ -1,6 +1,6 @@
 # The pipeline that builds the tables of all layers.
 #
-# Place in the flow: landing -> bronze -> quality gate, and later silver and gold. This file says how
+# Place in the flow: landing -> bronze -> quality gate -> silver, and later gold. This file says how
 # the pipeline runs; the tables themselves are in src/. See ADR 0002.
 #
 # Exam §8: bundle resources. Exam §1: Lakeflow Pipelines.
@@ -21,18 +21,27 @@ resources:
       # Triggered: load what is new, then stop. `true` would keep running and use quota all day.
       # Exam §5: cost (triggered versus continuous).
       continuous: false
-      # The folder that is added to the Python path, so that `from common...` works in every file.
-      root_path: ../src   # makes src/common importable
+      # The folder that is added to the Python path, so that `from common...` and
+      # `from silver...` work in every file.
+      root_path: ../src
       # The files that define tables and flows. Order does not matter: Databricks reads them all and
       # derives the order of the tables from what they read.
+      # Only the folders `pipeline`: Databricks runs every file it finds here. The modules next to them
+      # are only imported, so that they can be tested without a pipeline.
       libraries:
         - glob:
-            include: ../src/bronze/**
+            include: ../src/bronze/pipeline/**
         - glob:
-            include: ../src/quality/**
+            include: ../src/quality/pipeline/**
+        - glob:
+            include: ../src/silver/pipeline/**
       # Values for the code, read with spark.conf.get(). This keeps names and paths out of src/.
       configuration:
         insurance.landing_path: /Volumes/${var.catalog}/${var.landing_schema}/${resources.volumes.landing_files.name}
         insurance.bronze_schema: ${resources.schemas.bronze.name}
         insurance.quarantine_schema: ${resources.schemas.quarantine.name}
+        insurance.silver_schema: ${resources.schemas.silver.name}
+        insurance.governance_schema: ${resources.schemas.governance.name}
+        # Only the name of the scope. The key itself is read with secret() when a query runs.
+        insurance.secret_scope: ${var.secret_scope}
         insurance.config_path: ${workspace.file_path}/config

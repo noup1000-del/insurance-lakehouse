@@ -12,7 +12,9 @@ import pytest
 import yaml
 
 from common.domains import load_domains
-from common.quality import (
+from generator.feeds import EVENT_TYPES
+from generator.sources import load_sources
+from quality.rules import (
     broken_rules_sql,
     expectations,
     load_codes,
@@ -22,8 +24,6 @@ from common.quality import (
     rule_sql,
     snapshot_days_sql,
 )
-from generator.feeds import EVENT_TYPES
-from generator.sources import load_sources
 
 ROOT = Path(__file__).parent.parent
 TABLES = load_domains(ROOT / "config" / "domains.yml")

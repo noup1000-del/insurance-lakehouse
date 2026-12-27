@@ -95,7 +95,7 @@ def write_file(root: Path, path: str, content: bytes) -> Path:
 
 
 # `ingest_date=...` is Hive-style partitioning. Auto Loader would add it as a column by itself;
-# bronze switches that off and reads the date from the path instead (src/bronze/raw_events.py).
+# bronze switches that off and reads the date from the path instead (src/bronze/pipeline/).
 def source_path(entity: str, domain: str, day: date, extension: str, suffix: str = "") -> str:
     return f"{entity}/{domain}/ingest_date={day}/{domain}_{day:%Y%m%d}{suffix}.{extension}"
 

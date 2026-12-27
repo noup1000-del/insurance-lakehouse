@@ -150,7 +150,7 @@ After the gate was built, we checked it in dev on all 30 days and all three enti
 | Accepting a day by hand | The accepted day was not reported, the other refused days were |
 | Personal data in the event log | None |
 
-Not tested: whether silver really waits in the final pipeline, because silver is not built yet. The experiment above shows the mechanism.
+Silver also waits in the real pipeline: see test 4 in [ADR 0005](0005-silver.md).
 
 ## References
 

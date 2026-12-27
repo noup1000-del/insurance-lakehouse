@@ -1,13 +1,7 @@
-"""Code shared by the pipeline layers.
+"""Code shared by the pipeline layers: only domains.py, the list of source tables.
 
-Place in the flow: used by bronze and the quality gate, and later by silver and gold. The pipeline
-can import it as `common` because resources/pipelines.yml sets `root_path: ../src`.
+Code for one layer is in the folder of that layer. The pipeline can import these folders because
+resources/pipelines.yml sets `root_path: ../src`.
 
-- domains.py         which source tables exist, how they arrive and what their key is.
-- raw_events.py      the layout of the multiplex bronze table.
-- quality.py         turns the quality rules from config into SQL.
-- reconciliation.py  compares row counts between layers, for the data tests.
-
-The functions are small and take plain values, so most of them are tested without a cluster.
 Exam §1: modular project structure, testable code.
 """
