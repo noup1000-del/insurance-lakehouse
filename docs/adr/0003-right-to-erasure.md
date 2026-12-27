@@ -91,7 +91,18 @@ A row held back at the source can arrive after the erasure. AUTO CDC normally bl
 
 - Silver leaves out rows whose customer or policy is in the erasure log. This filter is essential, not an extra safety. It applies to CDC and snapshots.
 - The job repeats the search for recent requests, so late rows also disappear from landing and bronze.
-- **That search must also find new policies of an erased customer**, log their hashes, and delete their claims and payments from every layer, silver included. Tested in [ADR 0005](0005-silver.md): silver blocks a late policy by its customer, but lets its claim through as long as the policy is not in the log.
+- **That search must also find new policies of an erased customer**, log their hashes, and delete their claims and payments from every layer, silver included. Tested in [ADR 0005](0005-silver.md): silver blocks a late policy by its customer, but lets its claim through as long as the policy is not in the log. The table below compares this with blocking such a claim in the pipeline.
+
+**Who closes the gap for claims, payments and claim events of a late policy?** A map from policy to customer can be built from `bronze.checked_events`, which holds every policy ever received, including the ones that silver blocks. Silver could then block a claim by the customer of its policy.
+
+| | Erasure job only | Policy map as well |
+|---|---|---|
+| Claim arrives with or after its late policy | In silver until the next job, at most a day | Blocked at once |
+| Claim arrives **before** its policy | Removed by the next job after the policy arrives | **Not covered:** the map does not know the policy yet, and a CDC flow reads each row only once. The job must still remove it |
+| After the job has run | The policy is in the log, so its rows stay blocked | The same. The job has also deleted the policy from `checked_events`, so the map no longer knows it |
+| Cost | None extra: the job is needed anyway | An extra join in every flow for claims, payments and claim events, on a map that grows with all policies |
+
+**Decision: the job closes the gap, and we do not build the map.** The map can only shorten the exposure, not replace the job, and "gone from queries within a day" is what we promise below. Reconsider it if a day is too long, for example because claims contain health data, or if silver or gold is served near real time.
 
 The markers for normal deletes are kept for a limited time, two days by default ([docs](https://docs.databricks.com/aws/en/ldp/developer/ldp-python-ref-apply-changes)). Our late rows can take three days, so silver sets this to seven days. This is also needed without erasure.
 
