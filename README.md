@@ -2,7 +2,7 @@
 
 A portfolio project on Databricks Free Edition: three insurance entities with different source systems, brought together in one lakehouse. All data is synthetic.
 
-**Status:** landing, bronze, the quality gate, silver and gold (star schema, KPI table and metric view) work in dev. GitHub checks every pull request. The dashboard, governance and the prod deployment are planned.
+**Status:** landing, bronze, the quality gate, silver and gold (star schema, KPI table and metric view) work in dev. GitHub checks every pull request, including the bundle. The dashboard, governance and the prod deployment are planned.
 
 | Read | For |
 |---|---|
@@ -10,6 +10,7 @@ A portfolio project on Databricks Free Edition: three insurance entities with di
 | [Technical design](docs/technical-design.md) | How it is built and deployed |
 | [Decision records](docs/adr/) | Why it is built this way |
 | [Backlog](docs/backlog.md) | What is still open |
+| [Exam coverage](docs/exam-coverage.md) | Which objectives of the Databricks Data Engineer Professional exam it covers |
 
 ## Try it locally
 

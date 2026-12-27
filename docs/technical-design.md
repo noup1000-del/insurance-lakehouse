@@ -119,6 +119,7 @@ databricks bundle run deploy_views -t dev
 - **By hand, once per environment:** create the catalog, then run `python scripts/setup_erasure.py --target dev`.
 - **Tests:** `pytest` runs without Databricks. `pytest -m data --target dev` checks the deployed tables and needs the generator's manifest.
 - **CI/CD** ([ADR 0007](adr/0007-ci-cd.md)): GitHub runs lint, unit tests, a search for secrets and `bundle validate` on each pull request. Run the data tests by hand before you open one. The log of `validate` only shows passed or failed, because it is public: run the command yourself to see an error. The prod deploy, started by hand, is *planned*.
+- **Access:** only the owner and the admins may use the SQL warehouse. Every other user or service principal needs `CAN_USE` explicitly ([ADR 0007](adr/0007-ci-cd.md)). Nobody else has rights on the catalogs yet.
 - **After a change of the dependencies:** run `uv lock` and commit `uv.lock`, or the checks fail.
 
 ### Resetting the test data
@@ -160,4 +161,5 @@ Done once, on 2026-12-27, for the smaller claim amounts ([ADR 0006](adr/0006-gol
 | Serverless only, with a daily quota | Small data set, triggered runs |
 | One active pipeline per type | All layers in one pipeline ([ADR 0002](adr/0002-multiplex-bronze.md)) |
 | One workspace | Dev and prod are separated by catalog only ([ADR 0001](adr/0001-naming-convention.md)) |
+| No account console | GitHub logs in with a secret that expires, not with OIDC ([ADR 0007](adr/0007-ci-cd.md)) |
 | Default storage only | No external locations; old file versions in storage cannot be checked ([ADR 0003](adr/0003-right-to-erasure.md)) |
