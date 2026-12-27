@@ -15,6 +15,11 @@ Decisions and work that are planned but not started.
 
 - **Gold must switch to the erasure log first.** Gold leaves out erased people by the requests in `bronze.checked_events` ([ADR 0006](adr/0006-gold.md), section 1). The job removes a request from bronze when it is closed ([ADR 0003](adr/0003-right-to-erasure.md), section 3), and that filter then no longer knows the person. So before the job may remove any request, gold must filter on `governance.erasure_log`, with the same keyed hash as silver. Until then, a request may not be removed.
 
+## CI/CD
+
+- **Rotate the service principal secrets** ([ADR 0007](adr/0007-ci-cd.md)). Write the expiry date of each secret here when it is created, and replace it at least two weeks earlier: create a new one, store it in GitHub, run the workflow, and only then delete the old one. Not created yet: `ci-validate` and `prod-deploy`.
+- **First prod deploy:** after the VACUUM check, with the three preparations of ADR 0007, decision 3.
+
 ## Agreed for the exam objectives
 
 All planned objectives are in the [exam coverage](exam-coverage.md). Agreed on how to build these:

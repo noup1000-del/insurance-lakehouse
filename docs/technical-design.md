@@ -96,7 +96,7 @@ The order of the data is bronze, quality, silver, gold. Databricks derives it fr
 | Catalog | `insurance_dev` | `insurance_prod` |
 | Status | Deployed | Validated, never deployed |
 | Protection | Can be removed and rebuilt | Schemas and volume cannot be destroyed by the bundle |
-| Deployed by | Hand | GitHub Actions *(planned)* |
+| Deployed by | Hand | GitHub Actions, started by hand *(planned)* |
 
 ```bash
 databricks bundle validate -t dev
@@ -118,7 +118,8 @@ databricks bundle run deploy_views -t dev
 - **After a change of the generator's settings:** see [Resetting the test data](#resetting-the-test-data).
 - **By hand, once per environment:** create the catalog, then run `python scripts/setup_erasure.py --target dev`.
 - **Tests:** `pytest` runs without Databricks. `pytest -m data --target dev` checks the deployed tables and needs the generator's manifest.
-- **CI/CD** *(planned)*: tests and validation on each pull request, deployment on merge.
+- **CI/CD** ([ADR 0007](adr/0007-ci-cd.md)): GitHub runs lint, unit tests and a search for secrets on each pull request. Run the data tests by hand before you open one. `bundle validate` on GitHub and the prod deploy, started by hand, are *planned*.
+- **After a change of the dependencies:** run `uv lock` and commit `uv.lock`, or the checks fail.
 
 ### Resetting the test data
 

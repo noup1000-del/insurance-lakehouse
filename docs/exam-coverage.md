@@ -98,7 +98,7 @@ Where this project covers the objectives of the [Databricks Certified Data Engin
 | Spark UI, logs, system tables, query profile | `exercises/diagnostics`. Spark UI and cluster logs need classic compute | exercise |
 | Job repair and parameter overrides | Daily job: a day as parameter, one failed entity repaired | planned |
 | Declarative Automation Bundles | [databricks.yml](../databricks.yml), [resources](../resources/) | covered |
-| CI/CD with Git folders | GitHub Actions deploys the bundle; try a Git folder next to it | planned |
+| CI/CD with Git folders | [Checks](../.github/workflows/checks.yml) on each pull request, and why OIDC is preferred ([ADR 0007](adr/0007-ci-cd.md)). Still to do: GitHub Actions deploys the bundle; try a Git folder next to it | planned |
 
 ## §9 Data modeling (5%)
 

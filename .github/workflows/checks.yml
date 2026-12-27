@@ -1,0 +1,88 @@
+# The checks for every pull request (ADR 0007).
+#
+# Place in the flow: before merging. They need no login to Databricks: they test the code and the
+# configuration, not the deployed tables. The data tests stay by hand, after a dev deploy.
+#
+# Three jobs, which run at the same time:
+# 1. lint: errors and layout of the Python code.
+# 2. tests: all unit tests, and one run of the data generator.
+# 3. secrets: search the whole history for passwords and tokens.
+#
+# Exam §8: CI/CD. Exam §1: unit tests outside the platform.
+name: checks
+
+on:
+  # Not pull_request_target: that would run code from a stranger's fork with the rights of this repo.
+  pull_request:
+  # Also after the merge, because two pull requests can each be fine but not together.
+  push:
+    branches: [main]
+
+# The token that GitHub gives each job may only read the code. The default can be wider.
+permissions:
+  contents: read
+
+# A new push cancels the checks of the previous one in the same pull request. On main every run
+# finishes, so that each merge has its own result.
+concurrency:
+  group: checks-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
+# The job names below are the names of the required checks in the branch protection of main. Rename
+# them in both places, or a pull request waits forever for a check that does not exist.
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5   # without it, a job that hangs runs for 6 hours
+    steps:
+      # Actions are pinned to a commit and not to a tag. A tag can be moved to other code, a commit
+      # cannot.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false   # later steps do not need access to GitHub
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      # --locked: exactly the versions of uv.lock. Fails when pyproject.toml has changed without it.
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      # --check: only report. In CI, nobody would see or commit a corrected file.
+      - run: uv run ruff format --check .
+
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --locked
+      # Leaves out the data tests, which need deployed tables (see addopts in pyproject.toml).
+      - run: uv run pytest
+      # Proves that the real settings still give source files. The unit tests use a smaller set.
+      - run: uv run python -m generator --output "$RUNNER_TEMP/generated"
+
+  secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      # Checksum of the file for this version, from the release page. Change both together.
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The whole history. The default is only the last commit, and a secret that was removed
+          # later is still public in an older one.
+          fetch-depth: 0
+      - name: Install gitleaks
+        run: |
+          file="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$file" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$file"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/$file" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/$file" -C "$RUNNER_TEMP" gitleaks
+      # --redact: never print a found secret, because the logs of a public repo are public too.
+      - name: Search the history
+        run: |
+          "$RUNNER_TEMP/gitleaks" git . --redact --no-banner
