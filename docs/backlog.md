@@ -17,7 +17,8 @@ Decisions and work that are planned but not started.
 
 ## CI/CD
 
-- **Rotate the service principal secrets** ([ADR 0007](adr/0007-ci-cd.md)). Write the expiry date of each secret here when it is created, and replace it at least two weeks earlier: create a new one, store it in GitHub, run the workflow, and only then delete the old one. `ci-validate`: expires on *(fill in when created)*. `prod-deploy`: not created yet.
+- **Rotate the service principal secrets** ([ADR 0007](adr/0007-ci-cd.md)). Write the expiry date of each secret here when it is created, and replace it at least two weeks earlier: create a new one, store it in GitHub, run the workflow, and only then delete the old one. `ci-validate`: expires on **2027-06-25**, so replace it before 2027-06-11. `prod-deploy`: not created yet. Databricks also [deletes a secret that is not used for 90 days](https://docs.databricks.com/aws/en/dev-tools/auth/oauth-m2m), so after a quiet period the login can fail earlier.
+- **Narrower scope for the secret of `ci-validate`:** probably only `workspace`. The CLI must then ask for that scope through a profile. Test it before the next rotation, because the scope of a secret cannot be changed.
 - **First prod deploy:** after the VACUUM check, with the three preparations of ADR 0007, decision 3.
 
 ## Agreed for the exam objectives

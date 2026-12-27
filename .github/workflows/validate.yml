@@ -61,9 +61,9 @@ jobs:
           # Only log in as a service principal. Otherwise the CLI also tries other ways.
           DATABRICKS_AUTH_TYPE: oauth-m2m
         run: |
-          # A separate login, so that an expired secret does not look like an error in the bundle.
+          # A separate login, so that a problem with the secret does not look like an error in the bundle.
           if ! databricks current-user me > /dev/null 2>&1; then
-            echo "::error::Login failed. Has the secret of ci-validate expired? See docs/backlog.md"
+            echo "::error::Login failed. Has the secret of ci-validate expired, or has it a limited scope? See ADR 0007"
             exit 1
           fi
           failed=0
