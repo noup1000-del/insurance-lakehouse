@@ -7,8 +7,7 @@ Decisions and work that are planned but not started.
 - **VACUUM check for the right to erasure:** [ADR 0003](adr/0003-right-to-erasure.md) is proposed, and can be accepted after the VACUUM check:
   - From 2027-01-02: run `python run_experiment.py check_vacuum` in `experiments/erasure`, then remove the experiment with `databricks bundle destroy` and `databricks secrets delete-scope erasure-test`.
 - **Release from quarantine:** send rows through the gate again after the cause is fixed ([ADR 0004](adr/0004-quarantine-and-snapshots.md)).
-- **Schedule:** `load_and_check` is started by hand. It needs a daily schedule, paused in dev.
-- **Missing delivery:** notice it when a snapshot does not arrive at all. The gate only compares days that did arrive.
+- **No delivery at all:** the daily job notices when one entity is behind the others, but not when nothing arrives from any of them ([ADR 0008](adr/0008-daily-job.md)). In prod, compare the newest day with the calendar.
 
 ## For the erasure job
 
@@ -30,7 +29,7 @@ All planned objectives, and the order in which we build them, are in the [exam c
 - **ABAC masks:** exempt the identity that runs the pipeline. Otherwise gold [stores the masked values for good](https://docs.databricks.com/aws/en/data-governance/unity-catalog/abac/requirements).
 - **Loss code:** `loss_code` in the silver claims and in `claim_events` is a candidate for a column mask, because for health claims it is a diagnosis. Gold already leaves it out ([ADR 0006](adr/0006-gold.md), section 1).
 - **`ai_query`:** the generator must first add a claim description. Test it inside the pipeline before that.
-- **For Each:** loops over the checks per entity, not over pipelines, because Free Edition allows one active pipeline.
+- **Security alert:** the last part of the alert objective in exam §4, for example on a changed grant. Build it with the grants of the governance package.
 
 ## Known and accepted
 

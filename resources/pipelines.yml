@@ -42,6 +42,10 @@ resources:
             include: ../src/gold/transformations/**
       # Values for the code, read with spark.conf.get(). This keeps names and paths out of src/.
       configuration:
+        # How often Databricks starts a failed update again by itself, when a job started it. The default is
+        # 5, and in our test it also did that for a mistake that can never succeed: a missing table. The
+        # job retries the load once more (resources/monitoring.yml), so 5 would give 12 updates.
+        pipelines.numUpdateRetryAttempts: "1"
         insurance.landing_path: /Volumes/${var.catalog}/${var.landing_schema}/${resources.volumes.landing_files.name}
         insurance.bronze_schema: ${resources.schemas.bronze.name}
         insurance.quarantine_schema: ${resources.schemas.quarantine.name}

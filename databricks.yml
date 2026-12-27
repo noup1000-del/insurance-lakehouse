@@ -56,6 +56,16 @@ variables:
     # Finds the ID by name at deploy time. An ID in this file would only work in one workspace.
     lookup:
       warehouse: Serverless Starter Warehouse
+  claims_ratio_limit:
+    description: Email leadership when the claims ratio of an entity is above this. 1 = 100%
+    # A business choice: above 100%, claims cost more than the premium earned. It never stops a load.
+    # Not related to the check of 20-100% in tests/data/test_gold_facts.py. That one only tests whether
+    # the generated data is plausible, and says nothing about a real insurer.
+    default: "1.0"
+  daily_dbu_limit:
+    description: Send an email when the workspace used more DBUs than this on the day before
+    # Our choice: the busiest day so far used about 30 (2026-12-26, building and testing in dev).
+    default: "50"
 
 experimental:
   # Dev has its own catalog, so schemas need no dev_<user>_ prefix (ADR 0001).
