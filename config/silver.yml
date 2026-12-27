@@ -1,7 +1,7 @@
 # The standard tables of silver: columns, types and history (ADR 0005).
 #
-# Place in the flow: quality gate -> silver. Not used by a pipeline yet: silver is built next. A unit
-# test already compares this file with the source systems.
+# Place in the flow: quality gate -> silver. src/common/silver.py turns it into SQL, and
+# src/silver/entity_tables.py builds the tables. A unit test compares it with the source systems.
 #
 # How to read it, per domain:
 #   columns:  standard name -> type. Every entity gets the same names, so that gold can combine them.
@@ -11,6 +11,7 @@
 #   only:     columns that one entity has, or that arrive under a name of their own there
 #   renamed:  entity -> standard name: source name, where the two differ
 #   no_history: a change in only these columns updates the current version and adds no new one
+#   erased_by: which key of the erasure log blocks a row, and the column that holds it (ADR 0003)
 #
 # Values are converted with try_cast: a value that does not fit becomes null and is counted. A normal
 # cast would stop the pipeline and write the value to the event log (ADR 0003).
@@ -20,6 +21,13 @@
 # How long AUTO CDC remembers a deleted key, so that a late row cannot bring it back. The default is
 # two days, but our rows arrive up to three days late (config/faults.yml).
 tombstone_days: 7
+
+# The versions of the secret that made the hashes in the erasure log. Keep an old version here for as
+# long as the log has rows made with it. Without it, those people would silently come back.
+erasure_key_versions: [1]
+
+# The tables that silver builds now. The other tables below are designed, but not built yet.
+enabled: [general_customers, life_customers]
 
 domains:
   customers:
@@ -42,6 +50,7 @@ domains:
     # loyalty_tier: otherwise every Life customer would get a new version on the day it first arrives.
     # updated_at: a new time alone is not a change of the customer.
     no_history: [loyalty_tier, updated_at]
+    erased_by: {customer: customer_id}
 
   policies:
     columns:
@@ -63,6 +72,7 @@ domains:
       syariah: {customer_id: participant_id, product: product_code, premium_amount: contribution_amount}
       general: {product: product_code}
     no_history: [updated_at]
+    erased_by: {customer: customer_id}
 
   claims:
     columns:
@@ -80,6 +90,7 @@ domains:
       syariah: {loss_code: diagnosis_code}
       general: {loss_code: cause_of_loss}
     no_history: [updated_at]
+    erased_by: {policy: policy_id}   # claims and payments know the person only through the policy
 
   payments:
     columns:
@@ -92,6 +103,7 @@ domains:
       status: code
       updated_at: timestamp
     no_history: [updated_at]
+    erased_by: {policy: policy_id}
 
 # One table for all entities, silver.claim_events: the format is the same everywhere. The value is the
 # path in the payload.

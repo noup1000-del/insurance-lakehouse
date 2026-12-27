@@ -30,14 +30,20 @@ We considered one SCD2 table per domain and a view for the current rows. That is
 | Deletes | `operation = 'D'` | Key missing from the completed snapshot |
 | Start of a version | Time of the change | Day of the snapshot |
 
-- **The Life SQL is generated from config and committed**, because the version query exists only in SQL and SQL cannot loop over config. A unit test checks that the file is up to date.
+- **Both feeds read a typed temporary view, made in Python from config.** It converts, translates codes and leaves out erased people. So this logic exists once, and the secret name stays out of the SQL.
+- **The Life SQL is generated from config and committed**, because the version query exists only in SQL and SQL cannot loop over config. It only fills the gaps and picks the day (ADR 0004). A unit test checks that the file is up to date.
 - **Deleted keys are remembered for 7 days.** Our rows arrive up to 3 days late, and the default is 2 days.
 
 ### 3. Values that do not fit
 
-- Types are converted with `try_cast`. A value that does not fit becomes null, and an expectation counts it.
+- Types are converted with `try_cast`. A value that does not fit becomes null, and is counted in `silver.conversion_failures`.
 - Amounts accept both formats: `1500000` and `"1.500.000"`.
 - An unknown gender or product becomes null and is counted. An unknown status never reaches silver, because the gate rejects it.
+
+`silver.conversion_failures` is a materialized view with the number of checked and failed values per table, column and delivery day. It holds no personal data.
+
+- **Why not expectations:** AUTO CDC from snapshot [does not support them](https://docs.databricks.com/aws/en/ldp/expectations). On the typed view, a Life row could be counted up to four times, because each day also reads the three days before it.
+- **Each source row counts once**, under its own delivery day, because the view reads `bronze.checked_events` and not the typed views. An exact duplicate is a source row too, so the counts can be compared with the landing files and the generator's manifest.
 
 ### 4. History only for real changes
 
