@@ -20,13 +20,13 @@ import pytest
 from amount_cases import AMOUNTS
 from reconciliation import count_differences
 
+from common.domains import load_domains
 from generator.config import load_config
 from generator.feeds import build_files
 from generator.simulation import simulate
 from generator.sources import load_sources
-from utilities.domains import load_domains
-from utilities.quality_rules import load_quality
-from utilities.silver_tables import SilverColumn, load_silver
+from quality.rules import load_quality
+from silver.tables import SilverColumn, load_silver
 
 pytestmark = pytest.mark.data
 ROOT = Path(__file__).parents[2]

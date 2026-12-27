@@ -62,11 +62,11 @@ resources:
       root_path: ../../src
       libraries:
         - glob:
-            include: ../../src/transformations/01_bronze/**
+            include: ../../src/bronze/transformations/**
         - glob:
-            include: ../../src/transformations/02_quality/**
+            include: ../../src/quality/transformations/**
         - glob:
-            include: ../../src/transformations/03_silver/**
+            include: ../../src/silver/transformations/**
       configuration:
         insurance.landing_path: /Volumes/${var.catalog}/${resources.schemas.test.name}/${resources.volumes.files.name}
         insurance.bronze_schema: ${resources.schemas.test.name}

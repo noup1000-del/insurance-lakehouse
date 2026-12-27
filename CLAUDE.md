@@ -49,7 +49,7 @@ Streaming vs batch: bronze and silver CDC are streaming tables (triggered), the 
 - **Metadata-driven**: adding a domain or entity is a config change, not new code. Tables are generated in a loop from config.
 - **Nothing hard-coded**: catalog, schema and volume paths come from bundle variables per target (dev/prod = separate catalogs). No secrets in code; use a secret scope / GitHub secrets.
 - Config files: `config/domains.yml`, `config/quality_rules.yml`, `config/code_mappings.yml`, `config/silver.yml`, `config/governance.yml`
-- Python: virtual environment, `ruff`, `pytest`, pre-commit hooks, type hints, small pure functions in `src/utilities/`, so they can be unit-tested locally.
+- Python: virtual environment, `ruff`, `pytest`, pre-commit hooks, type hints, small pure functions in `src/<layer>/` and `src/common/`, so they can be unit-tested locally.
 - Data tests: one current row per key in SCD2, no overlapping validity dates, no orphan facts, totals reconcile with source.
 - Idempotent reruns and backfills.
 
@@ -70,10 +70,10 @@ insurance-lakehouse/
 ├── databricks.yml          # bundle: variables + dev/prod targets
 ├── resources/              # pipelines.yml, jobs.yml
 ├── src/
-│   ├── transformations/    # tables and flows, the only files the pipeline loads
-│   │   └── 01_bronze/  02_quality/  03_silver/  04_gold/
-│   ├── utilities/          # importable, unit-tested modules, named after their layer
-│   │   └── domains.py      # the only module that all layers share
+│   ├── common/             # domains.py: the only module that all layers share
+│   ├── bronze/  quality/  silver/  gold/
+│   │   ├── *.py            # helper modules of the layer: importable, unit-tested
+│   │   └── transformations/  # tables and flows, the only files the pipeline loads
 │   └── explorations/       # queries to run by hand, never part of the pipeline
 ├── config/                 # domains, quality rules, code mappings, governance
 ├── generator/              # synthetic source data

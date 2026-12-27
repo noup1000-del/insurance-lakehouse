@@ -4,6 +4,9 @@ streaming table (ADR 0002).
 Place in the flow: landing -> bronze. It reads the files in the landing volume
 and writes `bronze.raw_events`, which the quality gate reads next.
 
+Helper module: src/bronze/events.py turns what was read into the bronze columns. The list of source
+tables comes from src/common/domains.py.
+
 Steps:
 1. Create the target table once, with a fixed schema.
 2. Define one flow that reads all JSON files.
@@ -36,14 +39,14 @@ from pathlib import Path
 from pyspark import pipelines as dp
 from pyspark.sql import DataFrame
 
-from utilities.bronze_events import (
+from bronze.events import (
     CORRUPT,
     RAW_EVENTS_SCHEMA,
     RESCUED,
     from_csv_rows,
     from_json_rows,
 )
-from utilities.domains import load_domains
+from common.domains import load_domains
 
 # Pipeline `configuration` fills these keys, which the bundle sets per target
 # (dev/prod = separate catalogs and volumes), so nothing is hard-coded.

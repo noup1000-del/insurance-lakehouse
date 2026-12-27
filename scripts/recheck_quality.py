@@ -33,8 +33,8 @@ from pathlib import Path
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from utilities.domains import load_domains  # noqa: E402
-from utilities.quality_rules import UNKNOWN_SOURCE  # noqa: E402
+from common.domains import load_domains  # noqa: E402
+from quality.rules import UNKNOWN_SOURCE  # noqa: E402
 
 PIPELINE = "insurance_lakehouse"
 

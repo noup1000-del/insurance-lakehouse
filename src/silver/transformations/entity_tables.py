@@ -14,7 +14,8 @@ Steps, for every table that is enabled in config/silver.yml:
    typed view and an AUTO CDC flow, but only for the current row, which removes the duplicates.
 4. `silver.conversion_failures` counts the values that could not be converted.
 
-utilities/silver_tables.py makes the SQL from the config.
+Helper module: src/silver/tables.py makes the SQL from config/silver.yml. The list of source tables
+comes from src/common/domains.py.
 
 Gotcha: the progress of a flow belongs to its name, which by default is the name of its target. A
 renamed table starts again and reads all rows once more.
@@ -31,8 +32,8 @@ from pyspark import pipelines as dp
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
-from utilities.domains import load_domains
-from utilities.silver_tables import (
+from common.domains import load_domains
+from silver.tables import (
     CONTROL_COLUMNS,
     OPERATION,
     SEQUENCE,

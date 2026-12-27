@@ -68,11 +68,12 @@ One catalog per environment, `insurance_dev` and `insurance_prod`, with the same
 
 | Place | Holds |
 |---|---|
-| `src/transformations/` | Tables and flows, in the order of the data: `01_bronze`, `02_quality`, `03_silver`, `04_gold`. The pipeline loads only this folder, and nothing imports it |
-| `src/utilities/` | Functions that the transformations import, with unit tests. The first word of a file is its layer. Only `domains.py` is shared by all |
+| `src/<layer>/transformations/` | Tables and flows of `bronze`, `quality`, `silver` and `gold`. The pipeline loads only these folders, and nothing imports them |
+| `src/<layer>/*.py` | Helper modules of that layer, with unit tests. The docstring of each transformation names its helper |
+| `src/common/` | `domains.py`, the only module that all layers share |
 | `src/explorations/` | Queries to run by hand, for example to debug. Never part of the pipeline |
 
-The numbers are only for people: Databricks derives the order from the tables that each query reads.
+The order of the data is bronze, quality, silver, gold. Databricks derives it from the tables that each query reads, not from the folders. A new layer needs its own line in `resources/pipelines.yml`.
 
 ### Driven by config
 
@@ -124,7 +125,7 @@ databricks bundle run load_and_check -t dev
 | A row is missing in silver | Query 3: was it rejected, and why? If not, is a Life day refused (query 4)? |
 | A value is null in silver | Query 5: values that could not be converted |
 | A fact has an unknown customer or policy | The parent is probably in quarantine: query 3 with the ID of the parent |
-| The logic of one table | Print the SQL that `utilities/` makes, and run it in the SQL editor. It is plain text |
+| The logic of one table | Print the SQL that the helper module makes, and run it in the SQL editor. It is plain text |
 
 - **Prove a change before the full run:** `pytest` first, then `--validate-only`, then `--refresh <table>` for one table.
 - **A full refresh is not a way to debug.** Never do it for `raw_events`, and use `recheck_quality.py` for the gate.

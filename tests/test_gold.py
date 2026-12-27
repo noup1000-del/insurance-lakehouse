@@ -10,10 +10,10 @@ from pathlib import Path
 import pytest
 import yaml
 
+from common.domains import load_domains
 from generator.config import load_config
-from utilities.domains import load_domains
-from utilities.gold_dimensions import load_dimensions, parse_gold, product_dimension
-from utilities.gold_facts import load_facts
+from gold.dimensions import load_dimensions, parse_gold, product_dimension
+from gold.facts import load_facts
 
 CONFIG = Path(__file__).parent.parent / "config"
 SOURCES = load_domains(CONFIG / "domains.yml")

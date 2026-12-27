@@ -4,8 +4,10 @@ Place in the flow: silver and the dimensions -> facts -> KPIs. Reads the current
 `silver.claim_events`, and the dimensions in the same schema.
 
 Steps:
-1. utilities/gold_facts.py makes a definition and a query per fact.
+1. The helper module makes a definition and a query per fact.
 2. Each becomes a materialized view: `gold.fact_premium`, `fact_premium_earned` and `fact_claims`.
+
+Helper module: src/gold/facts.py. The list of source tables comes from src/common/domains.py.
 
 Why the current tables and not the history: a fact is what we know now. The history is in the
 dimensions, and each fact points to the version that was valid on its own date.
@@ -23,8 +25,8 @@ from pathlib import Path
 from pyspark import pipelines as dp
 from pyspark.sql import DataFrame
 
-from utilities.domains import load_domains
-from utilities.gold_facts import Fact, load_facts
+from common.domains import load_domains
+from gold.facts import Fact, load_facts
 
 # Set by resources/pipelines.yml, which gets them from the bundle variables of the target.
 CHECKED = spark.conf.get("insurance.bronze_schema") + ".checked_events"
