@@ -8,8 +8,8 @@ Steps, for every table that is enabled in config/silver.yml:
 2. For a CDC feed, two AUTO CDC flows read that view:
    - `silver.<entity>_<domain>` keeps the current row per key (SCD type 1).
    - `silver.<entity>_<domain>_history` keeps every version (SCD type 2).
-   Snapshot feeds (Life) only get the view here. Their flows need a version query, which exists only
-   in SQL (ADR 0004).
+   Snapshot feeds (Life) only get the view here. Their flows are in snapshot_tables.sql, because
+   they need a version query, which exists only in SQL (ADR 0004).
 3. `silver.conversion_failures` counts the values that could not be converted.
 
 common/silver.py makes the SQL from the config.

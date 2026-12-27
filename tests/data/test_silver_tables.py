@@ -12,11 +12,14 @@ Exam §1: integration tests, AUTO CDC (SCD type 1 and 2).
 import csv
 import json
 from collections import Counter, defaultdict
+from datetime import timedelta
+from functools import cache
 from pathlib import Path
 
 import pytest
 
 from common.domains import load_domains
+from common.quality import load_quality
 from common.reconciliation import count_differences
 from common.silver import SilverColumn, load_silver
 from generator.config import load_config
@@ -25,7 +28,8 @@ from generator.simulation import simulate
 pytestmark = pytest.mark.data
 ROOT = Path(__file__).parents[2]
 OUTPUT = ROOT / "generator" / "output"
-TABLES = load_silver(ROOT / "config", load_domains(ROOT / "config" / "domains.yml")).tables
+SOURCES = load_domains(ROOT / "config" / "domains.yml")
+TABLES = load_silver(ROOT / "config", SOURCES).tables
 REJECTED = {"null_key", "invalid_code", "invalid_utf8"}
 # Columns of customers whose change adds a version, and their names in the generator.
 TRACKED = {
@@ -57,7 +61,7 @@ def as_text(timestamp):
     return timestamp.replace(tzinfo=None).isoformat(timespec="microseconds")
 
 
-def expected_history(entity):
+def expected_cdc_history(entity):
     """All versions per customer, as [start, end, tracked values, updated_at].
 
     The generator gives the changes in the right order and without duplicates. AUTO CDC gets them
@@ -86,20 +90,64 @@ def expected_history(entity):
     return history
 
 
+def expected_snapshot_history(entity):
+    """The same for a snapshot feed, where start and end are snapshot days (ADR 0004).
+
+    A customer without a good row keeps the last good one for `gap_days`, and is then deleted. This
+    follows the rules of the ADR in plain Python, without the SQL of the pipeline.
+    """
+    rejected = {(e["record_key"], e["sequence"]) for e in rejected_rows(entity, "customers")}
+    gap = timedelta(days=load_quality(ROOT / "config" / "quality_rules.yml", SOURCES).gap_days)
+    history, last_good = defaultdict(list), {}
+    for day in simulate(load_config(), entity):
+        for key, record in day.tables["customers"].items():
+            if (key, str(day.date)) not in rejected:
+                last_good[key] = (day.date, record)
+        for key, (seen, record) in last_good.items():
+            versions = history[key]
+            is_open = versions and versions[-1][1] is None
+            if day.date - seen > gap:
+                if is_open:
+                    versions[-1][1] = str(day.date)
+                continue
+            values = tuple(str(getattr(record, field)) for field in TRACKED.values())
+            if is_open and versions[-1][2] == values:
+                versions[-1][3] = as_text(record.updated_at)
+                continue
+            if is_open:
+                versions[-1][1] = str(day.date)
+            versions.append([str(day.date), None, values, as_text(record.updated_at)])
+    return history
+
+
+# Kept between tests, because simulating 30 days takes a few seconds.
+@cache
+def expected_history(feed, entity):
+    feeds = {"cdc": expected_cdc_history, "snapshot": expected_snapshot_history}
+    return feeds[feed](entity)
+
+
 def text_sql(column):
     return f"date_format({column}, \"yyyy-MM-dd'T'HH:mm:ss.SSSSSS\")"
 
 
-# Proves for the CDC feed at once: exact duplicates leave no trace, late rows end up in their right
-# place, deletes close the record, and a change in only updated_at adds no version.
-def test_history_equals_the_clean_changes(spark, silver):
-    expected = {
-        (key, *version) for key, rows in expected_history("general").items() for version in rows
-    }
+CUSTOMERS = [table for table in TABLES if table.source.domain == "customers"]
+each_customer_table = pytest.mark.parametrize("table", CUSTOMERS, ids=lambda table: table.name)
+
+
+# Proves at once: exact duplicates leave no trace, late rows end up in their right place, deletes
+# close the record, and a change in only updated_at adds no version. For snapshots also that a
+# rejected row is not taken for a delete.
+@each_customer_table
+def test_history_equals_the_clean_changes(spark, silver, table):
+    history = expected_history(table.source.feed, table.source.entity)
+    expected = {(key, *version) for key, rows in history.items() for version in rows}
+    # The period is a time for CDC and a day for snapshots.
+    period = text_sql if table.source.feed == "cdc" else "{}::string".format
     found = spark.sql(f"""
-        SELECT customer_id, {text_sql("__START_AT")}, {text_sql("__END_AT")},
+        SELECT customer_id, {period("__START_AT")}, {period("__END_AT")},
             {", ".join(f"{name}::string" for name in TRACKED)}, {text_sql("updated_at")}
-        FROM {silver}.general_customers_history""").collect()
+        FROM {silver}.{table.name}_history""").collect()
     rows = [(r[0], r[1], r[2], tuple(r[3:-1]), r[-1]) for r in found]
     assert len(rows) == len(set(rows)), "the same version is stored twice"
     # Only keys in the message, no names or national IDs
@@ -108,23 +156,31 @@ def test_history_equals_the_clean_changes(spark, silver):
         f"{len(missing)} missing {sorted(r[:3] for r in missing)[:5]}, "
         f"{len(extra)} extra {sorted(r[:3] for r in extra)[:5]}"
     )
-    print(f"{len(rows)} versions of {len(expected_history('general'))} customers match")
+    print(f"{len(rows)} versions of {len(history)} customers match")
 
 
 # Proves that the current table holds exactly the open versions of the history: one row per key, and
 # no deleted customers.
-def test_current_rows_equal_the_clean_state(spark, silver):
-    history = expected_history("general")
+@each_customer_table
+def test_current_rows_equal_the_clean_state(spark, silver, table):
+    history = expected_history(table.source.feed, table.source.entity)
     expected = {(k, v[-1][2], v[-1][3]) for k, v in history.items() if v[-1][1] is None}
     found = spark.sql(f"""
         SELECT customer_id, {", ".join(f"{name}::string" for name in TRACKED)},
             {text_sql("updated_at")}
-        FROM {silver}.general_customers""").collect()
+        FROM {silver}.{table.name}""").collect()
     rows = [(r[0], tuple(r[1:-1]), r[-1]) for r in found]
     assert len(rows) == len({r[0] for r in rows}), "a customer has more than one current row"
     differences = {r[0] for r in set(rows) ^ expected}
     assert not differences, f"{len(differences)} customers differ: {sorted(differences)[:5]}"
     print(f"{len(rows)} current customers match")
+
+
+# Proves that the column that was new on day 10 arrived for every current customer. It is not in the
+# comparisons above, because the generator adds it to the files only.
+def test_new_column_is_filled(spark, silver):
+    row = spark.sql(f"SELECT count(*), count(loyalty_tier) FROM {silver}.life_customers").first()
+    assert row[0] == row[1] > 0
 
 
 # The rows of one landing file that hold values. Delete rows have only a key.

@@ -1,6 +1,6 @@
 # ADR 0005: Silver with typed tables and history
 
-- **Status:** Accepted. Built so far: `general_customers`, its history and `conversion_failures`
+- **Status:** Accepted. Built so far: the customers of General and Life, with their history, and `conversion_failures`
 - **Date:** 2026-12-26
 
 ## Context
@@ -31,7 +31,7 @@ We considered one SCD2 table per domain and a view for the current rows. That is
 | Start of a version | Time of the change | Day of the snapshot |
 
 - **Both feeds read a typed temporary view, made in Python from config.** It converts, translates codes and leaves out erased people. So this logic exists once, and the secret name stays out of the SQL.
-- **The Life SQL is generated from config and committed**, because the version query exists only in SQL and SQL cannot loop over config. It only fills the gaps and picks the day (ADR 0004). A unit test checks that the file is up to date.
+- **The Life SQL is generated from config and committed**, because the version query exists only in SQL and SQL cannot loop over config. It only fills the gaps and picks the day (ADR 0004). `scripts/generate_snapshot_sql.py` writes the file, and a unit test checks that it is up to date.
 - **Deleted keys are remembered for 7 days.** Our rows arrive up to 3 days late, and the default is 2 days.
 
 ### 3. Values that do not fit
@@ -70,13 +70,13 @@ Every flow leaves out the keys in `governance.erasure_log` with a left anti join
 
 ## Test results
 
-Tested in dev on 2026-12-27 with the 30 days of `general_customers`. The expected tables were calculated from the generator's own changes, without the 11 rejected rows ([test](../../tests/data/test_silver_tables.py)).
+Tested in dev on 2026-12-27 with the 30 days of `general_customers` and `life_customers`. The expected tables were calculated in Python from the generator's own data, without the rejected rows (11 and 49) ([test](../../tests/data/test_silver_tables.py)).
 
 | Test | Result |
 |---|---|
-| 1. Exact duplicates | **Removed**, in both tables. This feed has 28 of them |
-| 2. Column without history | **Adds no version** for the CDC feed. Life is still open |
-| 5. Final state | **Equal:** 2,135 current customers, and all 2,752 versions with their start and end |
+| 1. Exact duplicates | **Removed**, in both tables. General has 28 of them |
+| 2. Column without history | **Adds no version**, for both methods. The arrival of `loyalty_tier` on day 10 gave Life no extra versions |
+| 5. Final state | **Equal**, for the current rows and for every version with its start and end. General: 2,135 customers and 2,752 versions. Life: 2,142 and 2,744 |
 | `conversion_failures` | The checked rows equal the landing files minus the rejected rows, per day and column, for General and Life. No failures, as the manifest says |
 | SQL snapshot flow on a Python temporary view | **Works.** A temporary flow loaded three Life days in order, with a date as `__START_AT` and no false deletes |
 

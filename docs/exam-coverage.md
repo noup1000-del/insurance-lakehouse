@@ -21,7 +21,7 @@ Where this project covers the objectives of the [Databricks Certified Data Engin
 | Streaming with Lakeflow Pipelines and Auto Loader | [raw_events.py](../src/bronze/raw_events.py) | covered |
 | Lakeflow Jobs through UI, API and CLI | [monitoring.yml](../resources/monitoring.yml) runs from the CLI; still to do: a schedule, and a run through the API | planned |
 | Streaming table or materialized view | [gate.py](../src/quality/gate.py), at `snapshot_days` | covered |
-| AUTO CDC, SCD type 1 and 2 | [entity_tables.py](../src/silver/entity_tables.py), [ADR 0005](adr/0005-silver.md); from snapshots still to do, tried in an [experiment](../experiments/snapshots/snapshot_flows.sql) | covered |
+| AUTO CDC, SCD type 1 and 2 | [entity_tables.py](../src/silver/entity_tables.py); from snapshots in [snapshot_tables.sql](../src/silver/snapshot_tables.sql); [ADR 0005](adr/0005-silver.md) | covered |
 | Structured Streaming or declarative pipelines | `exercises/streaming-state` | exercise |
 | If/Else and For Each in jobs | Daily job: For Each entity, run the checks; If/Else on refused snapshots | planned |
 | Compute, environments, retries | Erasure job: serverless environment, no automatic retries. High memory *(check)* | planned |

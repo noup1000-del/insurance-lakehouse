@@ -10,11 +10,13 @@ import pytest
 import yaml
 
 from common.domains import load_domains
+from common.quality import load_quality
 from common.silver import (
     SilverColumn,
     conversion_failures_sql,
     load_silver,
     parse_silver,
+    snapshot_flows_sql,
 )
 
 CONFIG = Path(__file__).parent.parent / "config"
@@ -98,6 +100,25 @@ def test_erasure_hash_has_entity_and_kind():
 def test_unknown_table_is_refused():
     with pytest.raises(ValueError, match="life_custmers"):
         tables("life_custmers")
+
+
+# Proves that the committed SQL file belongs to the current config. If it fails, run
+# `python scripts/generate_snapshot_sql.py` and commit the result.
+def test_generated_sql_is_up_to_date():
+    gap_days = load_quality(CONFIG / "quality_rules.yml", SOURCES).gap_days
+    expected = snapshot_flows_sql(load_silver(CONFIG, SOURCES).tables, gap_days)
+    committed = CONFIG.parent / "src" / "silver" / "snapshot_tables.sql"
+    assert committed.read_text(encoding="utf-8") == expected
+
+
+# Proves that only snapshot feeds get a flow here, with a current table and a history each, and that
+# the flow waits at a refused day: it picks the next day first, and only then checks it.
+def test_snapshot_flows():
+    sql = snapshot_flows_sql(list(tables("life_customers", "general_customers").values()), 3)
+    assert sql.count("\nCREATE FLOW") == 2  # at the start of a line: the comments name it too
+    assert "general" not in sql
+    assert "TRACK HISTORY ON * EXCEPT (loyalty_tier, updated_at)" in sql
+    assert sql.index("ORDER BY day LIMIT 1)") < sql.index("WHERE is_accepted")
 
 
 # Proves that every converted column is counted, that text is not, and that the count reads the gate
