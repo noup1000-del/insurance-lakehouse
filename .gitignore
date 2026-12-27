@@ -9,3 +9,5 @@ __pycache__/
 /generator/output/
 # Personal context for Claude Code
 CLAUDE.local.md
+# Installed Databricks skills for Claude Code
+/.claude/skills/
