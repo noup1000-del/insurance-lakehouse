@@ -1,28 +1,100 @@
-# The job that runs the pipeline and checks the result, and the alert it uses (ADR 0004).
+# The daily job that loads all layers and checks the result, and its alerts (ADR 0004, ADR 0008).
 #
-# Place in the flow: it starts landing -> bronze -> quality gate, and then looks at
-# `bronze.snapshot_days`.
+# Place in the flow: it starts landing -> bronze -> quality gate -> silver -> gold, and then checks.
+#
+#   load --+--> check_entities (For Each: life, syariah, general)
+#          +--> check_waiting_snapshots --> all_days_loaded? --yes--> check_claims_ratio
+#   check_dbus (needs no load)
 #
 # Steps:
-# 1. Task `load` runs one update of the pipeline.
-# 2. Task `check_waiting_snapshots` runs the query of the alert and sends an email if it finds
-#    something.
+# 1. `load` runs one update of the pipeline.
+# 2. `check_entities` runs one check per entity: nothing lost on the way to silver, nothing missing.
+# 3. `check_waiting_snapshots` sends an email when silver waits for a snapshot that was refused.
+# 4. `all_days_loaded` reads the result of that alert. Only without a waiting day, ...
+# 5. ... `check_claims_ratio` compares the claims ratio with the limit of the business.
+# 6. `check_dbus` compares the compute use of yesterday with a limit.
 #
-# Exam §4: alerts. Exam §1: Lakeflow Jobs (task dependencies).
+# Gotcha: an alert task succeeds, also when its alert is triggered. It only fails when the query fails.
+# So an alert never fails the load, and a task that must react to it reads `alert_state`.
 #
-# A refused Life snapshot makes silver wait, but the pipeline run still ends as completed.
-# This job runs the pipeline and then checks for waiting days, so that waiting is never silent.
 # Run it with: databricks bundle run load_and_check
+# In a new environment, first run the pipeline and deploy_views: the claims ratio needs the metric view.
+#
+# Exam §1: Lakeflow Jobs (dependencies, If/Else, For Each, retries). Exam §4: alerts.
 resources:
   jobs:
     load_and_check:
       name: load_and_check
       # One run at a time. A second one would only wait for the same pipeline.
       max_concurrent_runs: 1
+      # Standard mode: starts in 4 to 6 minutes and uses fewer DBUs. The default, PERFORMANCE_OPTIMIZED,
+      # starts within a minute, which nobody needs for a load at night. It also counts for the pipeline
+      # that this job starts.
+      # Exam §1: serverless performance mode. Exam §5: cost.
+      performance_target: STANDARD
+      # Every day at 06:00. The six fields are: second, minute, hour, day, month, weekday.
+      # No pause_status, on purpose. Development mode then pauses the schedule, so in dev this job only runs
+      # by hand, and in prod it is active. Gotcha: with an explicit UNPAUSED it is also active in dev.
+      schedule:
+        quartz_cron_expression: "0 0 6 * * ?"
+        timezone_id: Asia/Jakarta
+      # A run at night that fails must not stay unnoticed.
+      email_notifications:
+        on_failure:
+          - ${workspace.current_user.userName}
+      # Values that can be changed for one run, or in a repair: databricks bundle run load_and_check
+      # --params max_days_behind=1. The tasks read them with {{job.parameters.<name>}}.
+      # Exam §8: parameter overrides.
+      parameters:
+        - name: entities   # a unit test compares this list with config/domains.yml
+          default: '["life", "syariah", "general"]'
+        - name: max_days_behind   # an entity may be this many days behind the others
+          default: "0"
       tasks:
         - task_key: load
           pipeline_task:
             pipeline_id: ${resources.pipelines.insurance_lakehouse.id}
+          # One more try after 5 minutes, counted from the start of the failed one. The pipeline itself
+          # already retries temporary errors within an update. This is for what falls outside that, such
+          # as an update that could not start because another one was running. Trying again is safe: the
+          # checkpoints remember what was loaded. A mistake in the code costs 4 updates at most: 2 tries, with
+          # 1 retry each inside the pipeline (pipelines.numUpdateRetryAttempts in pipelines.yml).
+          max_retries: 1
+          min_retry_interval_millis: 300000
+
+        - task_key: check_entities
+          depends_on:
+            - task_key: load
+          # Runs the task inside it once per value. They run next to each other, up to `concurrency`.
+          # Free Edition allows five tasks at the same time.
+          for_each_task:
+            inputs: "{{job.parameters.entities}}"
+            concurrency: 3
+            task:
+              task_key: check_entity
+              environment_key: default
+              spark_python_task:
+                python_file: ../src/silver/check_entity.py
+                parameters:
+                  - --root
+                  - ${workspace.file_path}
+                  - --entity
+                  - "{{input}}"
+                  - --max-days-behind
+                  - "{{job.parameters.max_days_behind}}"
+                  - --bronze
+                  - ${var.catalog}.${resources.schemas.bronze.name}
+                  - --silver
+                  - ${var.catalog}.${resources.schemas.silver.name}
+                  - --governance
+                  - ${var.catalog}.${resources.schemas.governance.name}
+                  - --secret-scope
+                  - ${var.secret_scope}
+              # No retries: the same data gives the same answer. Both settings are needed, because
+              # serverless also retries by itself. They must be on this inner task.
+              max_retries: 0
+              disable_auto_optimization: true
+
         - task_key: check_waiting_snapshots
           # Without this, both tasks would start together and the check would see the previous load.
           depends_on:
@@ -35,6 +107,41 @@ resources:
             subscribers:
               # Whoever deploys. The address is filled in then, so it is not in this public repo.
               - user_name: ${workspace.current_user.userName}
+
+        # If/Else: compares two texts and runs no compute. OK, TRIGGERED or UNKNOWN are possible; only OK
+        # means that every day was loaded.
+        - task_key: all_days_loaded
+          depends_on:
+            - task_key: check_waiting_snapshots
+          condition_task:
+            op: EQUAL_TO
+            left: "{{tasks.check_waiting_snapshots.output.alert_state}}"
+            right: OK
+
+        # When a Life day is waiting, Life has claims or premium that the others already have. The ratio
+        # would then compare different periods. This task is excluded, and the run still succeeds.
+        - task_key: check_claims_ratio
+          depends_on:
+            - task_key: load   # without this line, it would also run after a failed load
+            - task_key: all_days_loaded
+              outcome: "true"
+          alert_task:
+            alert_id: ${resources.alerts.claims_ratio.id}
+            warehouse_id: ${var.warehouse_id}
+            subscribers:
+              - user_name: ${workspace.current_user.userName}
+
+        - task_key: check_dbus
+          alert_task:
+            alert_id: ${resources.alerts.daily_dbus.id}
+            warehouse_id: ${var.warehouse_id}
+            subscribers:
+              - user_name: ${workspace.current_user.userName}
+      environments:
+        - environment_key: default
+          spec:
+            # The version of Python and its libraries, such as PyYAML. The same as in pyproject.toml.
+            environment_version: "5"
 
   alerts:
     waiting_snapshots:
@@ -65,6 +172,72 @@ resources:
         Ask the source to deliver the missing rows. If the drop is real, accept the day in
         config/quality_rules.yml (accepted_days) and deploy.
       # Required by Databricks, but not used: the job evaluates the alert after every load
+      schedule:
+        pause_status: PAUSED
+        quartz_cron_schedule: "0 0 7 * * ?"
+        timezone_id: Asia/Jakarta
+
+    # A signal for the business, not a check of the data: the load is fine, but claims cost more than the
+    # premium earned. A real ratio can be above 100% in a bad month.
+    claims_ratio:
+      display_name: "Insurance lakehouse (${bundle.target}): claims ratio above the limit"
+      warehouse_id: ${var.warehouse_id}
+      # Asks the metric view, so the email has the same definition as every report. Only the newest month.
+      # At the start of a month, one large claim can already push the ratio over the limit.
+      # Exam §4: alerts on governed business metrics.
+      query_text: |
+        WITH ratios AS (
+          SELECT entity, month, MEASURE(claims_ratio) AS ratio
+          FROM ${var.catalog}.${resources.schemas.gold.name}.mv_claims_ratio
+          GROUP BY ALL
+          QUALIFY month = max(month) OVER ())
+        SELECT
+          count_if(ratio > ${var.claims_ratio_limit}) AS entities_above,
+          array_join(array_sort(collect_list(concat(
+            entity, ' ', date_format(month, 'yyyy-MM'), ': ', round(ratio * 100, 1), '%'))), '; ')
+            AS ratios
+        FROM ratios
+      evaluation:
+        source: {name: entities_above}
+        comparison_operator: GREATER_THAN
+        threshold:
+          value: {double_value: 0}
+        empty_result_state: ERROR
+      custom_summary: "{{ALERT_NAME}}"
+      custom_description: |
+        In at least one entity, the claims of this month cost more than the limit allows: {{QUERY_RESULT_TABLE}}
+        This is a signal for the business. The load itself succeeded. Claims exclude IBNR.
+        The limit is claims_ratio_limit in databricks.yml.
+      schedule:
+        pause_status: PAUSED
+        quartz_cron_schedule: "0 0 7 * * ?"
+        timezone_id: Asia/Jakarta
+
+    # Not in money: the price list (system.billing.list_prices) does not work on Free Edition.
+    daily_dbus:
+      display_name: "Insurance lakehouse (${bundle.target}): high compute use"
+      warehouse_id: ${var.warehouse_id}
+      # The whole workspace and not only this job, because the daily quota is shared. Other rows count
+      # storage or network traffic in another unit, so only DBU may be added up.
+      # Gotcha: the table is some hours behind. That is why this looks at yesterday, a day in UTC.
+      # Exam §4: system tables (billing), alerts on usage.
+      query_text: |
+        SELECT
+          coalesce(round(sum(usage_quantity), 1), 0) AS dbus,
+          cast(coalesce(sum(usage_quantity), 0) > ${var.daily_dbu_limit} AS INT) AS above_limit
+        FROM system.billing.usage
+        WHERE usage_unit = 'DBU' AND usage_date = current_date() - INTERVAL 1 DAY
+      evaluation:
+        source: {name: above_limit}
+        comparison_operator: GREATER_THAN
+        threshold:
+          value: {double_value: 0}
+        empty_result_state: ERROR
+      custom_summary: "{{ALERT_NAME}}"
+      custom_description: |
+        Yesterday the workspace used more DBUs than the limit: {{QUERY_RESULT_TABLE}}
+        Query 1 in src/explorations/monitoring.sql shows which job or pipeline used them.
+        The limit is daily_dbu_limit in databricks.yml.
       schedule:
         pause_status: PAUSED
         quartz_cron_schedule: "0 0 7 * * ?"
