@@ -9,6 +9,10 @@ Decisions and work that are planned but not started.
 - **Release from quarantine:** send rows through the gate again after the cause is fixed ([ADR 0004](adr/0004-quarantine-and-snapshots.md)).
 - **Missing delivery:** notice it when a snapshot does not arrive at all. The gate only compares days that did arrive.
 
+## For the erasure job
+
+- **Late policies of an erased customer:** their claims and payments reach silver until the job has logged the policy ([ADR 0003](adr/0003-right-to-erasure.md), section 5). Test 3 in `experiments/silver` shows it, and must be changed when the job is built.
+
 ## Agreed for the exam objectives
 
 All planned objectives are in the [exam coverage](exam-coverage.md). Agreed on how to build these:

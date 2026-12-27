@@ -106,14 +106,15 @@ Tested in dev on 2026-12-27 with the 30 days of all twelve tables. The expected 
 
 The first load of 30 days of a Life table takes about three minutes, because the days are loaded one by one. Several tables load at the same time. A normal run loads one day.
 
-Tests 3 and 4 need prepared data. They ran on the same day with the real pipeline code, for customers only, in schemas of their own ([experiments/silver](../../experiments/silver)):
+Tests 3 and 4 need prepared data. They ran on the same day with the real pipeline code, for the full chain of customer, policy, claim and payment, in schemas of their own ([experiments/silver](../../experiments/silver)):
 
 | Test | Result |
 |---|---|
 | 3. Late row after a delete | **Stays out** of the current table. In the history it becomes a closed version, from before the delete |
-| 3. Late row of an erased customer | **Stays out** of all four tables of General and Life |
-| 3. Control: wiped in the same way, but not in the erasure log | **Comes back**, in both. So the filter on the erasure log does the work, not the tombstone |
-| 3. Same customer ID in another entity | Not affected by the erasure |
+| 3. Late row of an erased customer | **The whole chain stays out** of all tables of General and Life, current and history |
+| 3. Control: wiped in the same way, but not in the erasure log | **The whole chain comes back**, in both. So the filter on the erasure log does the work, not the tombstone |
+| 3. Late policy that was unknown when the request was logged | The policy stays out, by its customer. **Its claim comes through**, because its policy is not in the log. The erasure job must find and log such policies ([ADR 0003](0003-right-to-erasure.md), section 5) |
+| 3. Same IDs in another entity | Not affected by the erasure |
 | 4. Life at a refused day | **Waits**, and does not jump to the complete day after it. General continues. After the missing rows arrived, both days were loaded in order, without false deletes |
 
 ## References
