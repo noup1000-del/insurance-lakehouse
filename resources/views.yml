@@ -1,0 +1,35 @@
+# The job that creates or changes the metric views of gold (ADR 0006).
+#
+# Place in the flow: facts and dimensions -> metric views. A bundle has no resource type for a metric
+# view, and the pipeline does not create them. So a job does it.
+#
+# Run it after a deployment: databricks bundle run deploy_views -t dev
+# It is separate from load_and_check, because a definition changes with a deployment and not with a
+# load. The view itself stores no data, so it always shows the latest load.
+#
+# Exam §8: bundle resources. Exam §1: Lakeflow Jobs (Python script task on serverless).
+resources:
+  jobs:
+    deploy_views:
+      name: deploy_views
+      # One run at a time: two runs could both try to create the same view.
+      max_concurrent_runs: 1
+      tasks:
+        - task_key: metric_views
+          # No cluster here, so the task runs on serverless. A script then needs an environment.
+          environment_key: default
+          spark_python_task:
+            python_file: ../src/gold/deploy_views.py
+            # The script gets the names from the bundle, so it has no fixed names itself.
+            parameters:
+              - --root
+              - ${workspace.file_path}
+              - --catalog
+              - ${var.catalog}
+              - --gold-schema
+              - ${resources.schemas.gold.name}
+      environments:
+        - environment_key: default
+          spec:
+            # The version of Python and its libraries, such as PyYAML. The same as in pyproject.toml.
+            environment_version: "5"

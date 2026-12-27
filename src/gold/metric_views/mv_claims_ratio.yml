@@ -1,0 +1,102 @@
+# The metric view gold.mv_claims_ratio: the one definition of the claims ratio (ADR 0006, section 6).
+#
+# Place in the flow: facts and dimensions -> metric view -> dashboards and docs. It is not in
+# transformations/, because the pipeline does not create it. The job deploy_views does, with
+# src/gold/deploy_views.py. The name of this file is the name of the view.
+#
+# How it works:
+# 1. `source` puts the four amounts below each other, one branch per amount. Each branch uses the
+#    date that belongs to its amount, and has 0 for the other three.
+# 2. `joins` adds the dimensions, `fields` is what you can group by, `measures` what you can ask.
+# 3. A query chooses the grouping, and only then the sums and the ratios are calculated:
+#      SELECT entity, MEASURE(claims_ratio) FROM gold.mv_claims_ratio GROUP BY entity
+#
+# Why UNION ALL and not a join of the facts: a policy has many payments and claims. A join would
+# repeat the premium for every claim, and the sums would be too high ("fan-out").
+#
+# A metric view stores no data, only this definition. So it is always as new as the facts.
+#
+# {{catalog}}, {{gold_schema}} and {{start_date}} are filled in by the job. The names must be complete,
+# because a metric view does not know the default catalog of the pipeline.
+#
+# Exam §9: metric views (semantic layer), measures that divide last.
+version: 1.1
+comment: >-
+  Claims ratio and paid ratio per entity, product and month. Incurred claims exclude IBNR, so recent
+  months are still too low. Generated data.
+
+source: |
+  SELECT entity_key, product_key, month_key AS date_key, earned_amount AS earned,
+    0 AS incurred, 0 AS paid, 0 AS collected
+  FROM {{catalog}}.{{gold_schema}}.fact_premium_earned
+  UNION ALL
+  SELECT entity_key, product_key, loss_date_key, 0, incurred_amount, 0, 0
+  FROM {{catalog}}.{{gold_schema}}.fact_claims
+  UNION ALL
+  SELECT entity_key, product_key, paid_date_key, 0, 0, paid_amount, 0
+  FROM {{catalog}}.{{gold_schema}}.fact_claims
+  UNION ALL
+  SELECT entity_key, product_key, paid_date_key, 0, 0, 0, collected_amount
+  FROM {{catalog}}.{{gold_schema}}.fact_premium
+
+# at_most_one_match promises that a key is unique in the dimension, so that Databricks can skip joins
+# that a query does not need. It is not checked, but our data tests do check it.
+# 'on' has quotes, because YAML can read a bare on as true.
+joins:
+  - name: dim_entity
+    source: "{{catalog}}.{{gold_schema}}.dim_entity"
+    'on': source.entity_key = dim_entity.entity_key
+    rely: {at_most_one_match: true}
+  - name: dim_product
+    source: "{{catalog}}.{{gold_schema}}.dim_product"
+    'on': source.product_key = dim_product.product_key
+    rely: {at_most_one_match: true}
+  - name: dim_date
+    source: "{{catalog}}.{{gold_schema}}.dim_date"
+    'on': source.date_key = dim_date.date_key
+    rely: {at_most_one_match: true}
+
+# {{start_date}} is first_month in config/gold.yml. Earned premium starts there, but claims and
+# payments are older. Without this filter, a total over all months would have claims
+# without their premium. It also leaves out what is not paid yet, which has no date.
+filter: dim_date.date >= DATE'{{start_date}}'
+
+fields:
+  - name: entity
+    expr: dim_entity.entity
+    comment: Legal entity. Taken from the fact, so also known when the product is not
+  - name: product
+    expr: dim_product.product
+    comment: Product. Unknown = the policy is in quarantine
+  - name: month
+    expr: dim_date.month_start
+    comment: Month of cover (earned), loss (incurred) or payment (paid, collected)
+  - name: quarter
+    expr: dim_date.quarter
+    comment: Quarter, 1 to 4. Group by year too, or the same quarter of all years is added up
+  - name: year
+    expr: dim_date.year
+    comment: Calendar year
+
+measures:
+  - name: incurred
+    expr: SUM(source.incurred)
+    comment: Claims by month of loss, in rupiah. Approved amount, or claimed if undecided. No IBNR
+  - name: earned
+    expr: SUM(source.earned)
+    comment: Premium for the days covered, in rupiah
+  - name: paid
+    expr: SUM(source.paid)
+    comment: Claims by month of payout, in rupiah
+  - name: collected
+    expr: SUM(source.collected)
+    comment: Premium by month of payment, in rupiah
+  # Ratios divide the sums, never the rows. NULLIF gives an empty ratio without premium, not an error.
+  - name: claims_ratio
+    expr: MEASURE(incurred) / NULLIF(MEASURE(earned), 0)
+    comment: Incurred / earned. The main claims ratio
+    format: {type: percentage, decimal_places: {type: exact, places: 1}}
+  - name: paid_ratio
+    expr: MEASURE(paid) / NULLIF(MEASURE(collected), 0)
+    comment: Paid / collected. Shows cash, not risk
+    format: {type: percentage, decimal_places: {type: exact, places: 1}}

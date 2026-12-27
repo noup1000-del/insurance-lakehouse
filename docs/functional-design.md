@@ -2,7 +2,7 @@
 
 What the system does and for whom. How it is built: [technical design](technical-design.md).
 
-**Status:** landing, bronze, the quality gate, silver and the star schema of gold (dimensions and facts) work in dev. Everything marked *planned* does not exist yet.
+**Status:** landing, bronze, the quality gate, silver and gold work in dev. Everything marked *planned* does not exist yet.
 
 ## Purpose
 
@@ -10,7 +10,7 @@ A fictional Indonesian insurer has three legal entities with their own source sy
 
 | User | Needs |
 |---|---|
-| Leadership | KPIs across entities, such as claims ratio and premium *(planned)* |
+| Leadership | KPIs across entities, such as claims ratio and premium. Dashboard *(planned)* |
 | Entity teams | Only the data of their own entity *(planned)* |
 | Data engineers | Rejected rows with the reason, and an alert when a delivery is incomplete |
 | Privacy officer | Proof that an erased customer is gone everywhere *(planned)* |
@@ -34,7 +34,7 @@ Every entity delivers customers, policies, claims and payments once a day.
 | Bronze | Every source row as received, in one table |
 | Quality gate | Good rows for silver; rejected rows in quarantine with all reasons |
 | Silver | Standard names, types and codes per entity, with current state and history, and the claim events of all entities in one table |
-| Gold | One star schema for all entities. KPIs are *planned* |
+| Gold | One star schema for all entities. The claims ratio and paid ratio, for any grouping |
 
 ## Business rules
 
