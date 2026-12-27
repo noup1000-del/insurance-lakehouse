@@ -1,6 +1,6 @@
 # ADR 0005: Silver with typed tables and history
 
-- **Status:** Accepted, not built yet
+- **Status:** Accepted. Built so far: `general_customers`, its history and `conversion_failures`
 - **Date:** 2026-12-26
 
 ## Context
@@ -67,6 +67,20 @@ Every flow leaves out the keys in `governance.erasure_log` with a left anti join
 3. Does a late row stay out after a delete?
 4. Does Life wait at a refused day in the real pipeline, and continue after the repair?
 5. Does the final state equal the generator's clean data, except where a rejected row explains the difference?
+
+## Test results
+
+Tested in dev on 2026-12-27 with the 30 days of `general_customers`. The expected tables were calculated from the generator's own changes, without the 11 rejected rows ([test](../../tests/data/test_silver_tables.py)).
+
+| Test | Result |
+|---|---|
+| 1. Exact duplicates | **Removed**, in both tables. This feed has 28 of them |
+| 2. Column without history | **Adds no version** for the CDC feed. Life is still open |
+| 5. Final state | **Equal:** 2,135 current customers, and all 2,752 versions with their start and end |
+| `conversion_failures` | The checked rows equal the landing files minus the rejected rows, per day and column, for General and Life. No failures, as the manifest says |
+| SQL snapshot flow on a Python temporary view | **Works.** A temporary flow loaded three Life days in order, with a date as `__START_AT` and no false deletes |
+
+Tests 3 and 4 are still open. They need prepared data.
 
 ## References
 

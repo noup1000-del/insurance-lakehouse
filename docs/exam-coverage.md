@@ -21,7 +21,7 @@ Where this project covers the objectives of the [Databricks Certified Data Engin
 | Streaming with Lakeflow Pipelines and Auto Loader | [raw_events.py](../src/bronze/raw_events.py) | covered |
 | Lakeflow Jobs through UI, API and CLI | [monitoring.yml](../resources/monitoring.yml) runs from the CLI; still to do: a schedule, and a run through the API | planned |
 | Streaming table or materialized view | [gate.py](../src/quality/gate.py), at `snapshot_days` | covered |
-| AUTO CDC, SCD type 1 and 2 | Silver ([ADR 0005](adr/0005-silver.md)); tried in [experiments](../experiments/erasure/pipeline.py) | planned |
+| AUTO CDC, SCD type 1 and 2 | [entity_tables.py](../src/silver/entity_tables.py), [ADR 0005](adr/0005-silver.md); from snapshots still to do, tried in an [experiment](../experiments/snapshots/snapshot_flows.sql) | covered |
 | Structured Streaming or declarative pipelines | `exercises/streaming-state` | exercise |
 | If/Else and For Each in jobs | Daily job: For Each entity, run the checks; If/Else on refused snapshots | planned |
 | Compute, environments, retries | Erasure job: serverless environment, no automatic retries. High memory *(check)* | planned |
@@ -33,7 +33,7 @@ Where this project covers the objectives of the [Databricks Certified Data Engin
 | Objective | Where | Status |
 |---|---|---|
 | File formats and message buses | [raw_events.py](../src/bronze/raw_events.py) reads CSV and JSON; the other formats in `exercises/file-formats`. Kafka *(check)* | exercise |
-| Incremental CDC into Delta or Iceberg | Silver ([ADR 0005](adr/0005-silver.md)) | planned |
+| Incremental CDC into Delta or Iceberg | [entity_tables.py](../src/silver/entity_tables.py) | covered |
 | Database CDC with Lakeflow Connect | Needs classic compute: [study note](../exercises/study-notes.md) | not possible |
 | OpenSharing and Clean Rooms | Share gold totals with a reinsurer *(check)*. Clean Rooms are not possible: [study note](../exercises/study-notes.md) | planned |
 | Lakehouse Federation | Migration phase: the legacy Postgres database *(check)* | planned |

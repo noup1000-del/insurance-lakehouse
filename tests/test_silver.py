@@ -1,7 +1,7 @@
 """Unit tests for the SQL and settings made from config/silver.yml (ADR 0005).
 
 Place in the flow: none, they run without Databricks. They check the text of the SQL. Whether the
-tables hold the right rows is proven by tests/data/test_silver.py.
+tables hold the right rows is proven by tests/data/test_silver_tables.py.
 """
 
 from pathlib import Path
