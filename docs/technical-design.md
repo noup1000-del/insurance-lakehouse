@@ -58,12 +58,15 @@ One catalog per environment, `insurance_dev` and `insurance_prod`, with the same
 | Object | What it does |
 |---|---|
 | Pipeline `insurance_lakehouse` | One serverless, triggered pipeline for all layers |
-| Job `load_and_check` | 1. `load` runs the pipeline. 2. `check_waiting_snapshots` runs the alert, also when the load failed |
+| Job `load_and_check` | Runs the pipeline, checks each entity and evaluates the alerts, daily at 06:00 Jakarta time ([ADR 0008](adr/0008-daily-job.md)). Paused in dev |
 | Job `deploy_views` | Creates or changes the metric views. Run it after a deployment ([ADR 0006](adr/0006-gold.md), section 7) |
 | Alert `waiting_snapshots` | Sends an email when a snapshot day was refused |
+| Alert `claims_ratio` | Sends an email when the newest month of an entity is above `claims_ratio_limit`. A business signal, not a data check |
+| Alert `daily_dbus` | Sends an email when the workspace used more than `daily_dbu_limit` DBUs yesterday |
 
-- **Start a load with the job, not the pipeline:** only the job runs the alert.
-- **No schedule yet:** the job is started by hand.
+- **Start a load with the job, not the pipeline:** only the job runs the checks and the alerts.
+- **Limits** are variables in [databricks.yml](../databricks.yml), so each target can have its own.
+- **A failed check:** fix the cause and repair the run. The load is not repeated.
 - **Do not rename flows:** a renamed flow reads all files again.
 
 ### Code layout
@@ -102,10 +105,9 @@ The order of the data is bronze, quality, silver, gold. Databricks derives it fr
 databricks bundle validate -t dev
 databricks bundle deploy -t dev
 databricks bundle run load_and_check -t dev
-databricks bundle run deploy_views -t dev
 ```
 
-- **`deploy_views` comes after a load in a new environment**, because the metric view needs the facts. Later, it is only needed when a file in `metric_views/` or `first_month` has changed.
+- **In a new environment**, first run the pipeline `insurance_lakehouse` and then `deploy_views`. The metric view needs the facts, and the job needs the metric view. Later, `deploy_views` is only needed when a file in `metric_views/` or `first_month` has changed.
 - **Deploying from a Databricks terminal:** run `unset DATABRICKS_CLUSTER_ID` first. In dev, the bundle otherwise moves the task of `deploy_views` from serverless to that cluster.
 - **After a change in `silver.yml` or `gap_days`:** run `python scripts/generate_snapshot_sql.py` and commit the SQL. A unit test fails if you forget.
 - **After a change in `quality_rules.yml`:** old rows keep their old result until `checked_events` is fully refreshed. Always do that **together with all quarantine tables**, in one update:
@@ -142,6 +144,8 @@ Done once, on 2026-12-27, for the smaller claim amounts ([ADR 0006](adr/0006-gol
 
 | Problem | Where to look |
 |---|---|
+| A run of the job failed | `python scripts/report_runs.py` names the tasks that failed. The error of `check_entity` names the table |
+| The load tries again and again | A mistake that cannot succeed is also retried, up to 4 updates ([ADR 0008](adr/0008-daily-job.md)). Cancel the run, and look at query 1 |
 | The update failed | Query 1: the errors of the last update. The first error is usually the cause, later ones follow from it |
 | The code does not load, or a table is not found | `databricks bundle run insurance_lakehouse -t dev --validate-only` checks all definitions and dependencies without loading data |
 | A table is slow, or suddenly reads much more | Query 2: time and rows per flow. Then open the query profile from the query history |
@@ -150,6 +154,7 @@ Done once, on 2026-12-27, for the smaller claim amounts ([ADR 0006](adr/0006-gol
 | A fact has an unknown customer or policy | The parent is probably in quarantine: query 3 with the ID of the parent |
 | The logic of one table | Print the SQL that the helper module makes, and run it in the SQL editor. It is plain text |
 
+- **Cost, history and access:** [monitoring.sql](../src/explorations/monitoring.sql) has queries on the system tables and the event log.
 - **Prove a change before the full run:** `pytest` first, then `--validate-only`, then `--refresh <table>` for one table.
 - **A full refresh is not a way to debug.** Never do it for `raw_events` (the only exception is a [test-data reset](#resetting-the-test-data)), and use `recheck_quality.py` for the gate.
 - **Low Photon use is not always a problem.** The refresh of `silver.syariah_policies` with 26% Photon read one row, and used 0.3 seconds of task time: mostly the fixed work of a stream and a merge. Our code has no Python UDFs, and `EXPLAIN` reports the generated SQL as fully supported by Photon. The large batch queries, such as the gate, run for about 80% in Photon.
@@ -160,6 +165,8 @@ Done once, on 2026-12-27, for the smaller claim amounts ([ADR 0006](adr/0006-gol
 |---|---|
 | Serverless only, with a daily quota | Small data set, triggered runs |
 | One active pipeline per type | All layers in one pipeline ([ADR 0002](adr/0002-multiplex-bronze.md)) |
+| Five job tasks at the same time | The check per entity runs three at a time ([ADR 0008](adr/0008-daily-job.md)) |
+| No price list in the system tables | Cost is reported in DBUs, not in money |
 | One workspace | Dev and prod are separated by catalog only ([ADR 0001](adr/0001-naming-convention.md)) |
 | No account console | GitHub logs in with a secret that expires, not with OIDC ([ADR 0007](adr/0007-ci-cd.md)) |
 | Default storage only | No external locations; old file versions in storage cannot be checked ([ADR 0003](adr/0003-right-to-erasure.md)) |

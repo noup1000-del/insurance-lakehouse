@@ -12,7 +12,7 @@ A fictional Indonesian insurer has three legal entities with their own source sy
 |---|---|
 | Leadership | KPIs across entities, such as claims ratio and premium. Dashboard *(planned)* |
 | Entity teams | Only the data of their own entity *(planned)* |
-| Data engineers | Rejected rows with the reason, and an alert when a delivery is incomplete |
+| Data engineers | Rejected rows with the reason, and a message when a delivery is incomplete or missing |
 | Privacy officer | Proof that an erased customer is gone everywhere *(planned)* |
 
 ## Sources

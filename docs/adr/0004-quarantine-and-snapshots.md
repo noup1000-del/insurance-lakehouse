@@ -118,7 +118,7 @@ Rows can therefore be released from quarantine after the cause is fixed, for exa
 - Real deletes in Life that do not come from an erasure are seen three days late, and the end date in the history is three days late as well.
 - A record that is rejected on its first day is missing until the next day. Its policies or claims point to the unknown member in gold until then.
 - The alert runs only as part of the job. A pipeline run started on its own does not send one.
-- A day that is not delivered at all is not noticed yet, because the check compares the days that did arrive.
+- The gate does not notice a day that is not delivered at all, because it compares the days that did arrive. The daily job does, when the other entities did deliver ([ADR 0008](0008-daily-job.md)).
 - `bronze.checked_events` is a second copy of bronze, so it holds personal data and is part of every erasure.
 - The comparison with the previous snapshot is still done by Databricks. We only decide what it compares.
 - While a day waits, a new entry in the erasure log has no effect on silver yet. The erasure job deletes directly from silver (ADR 0003), so it does not depend on this.

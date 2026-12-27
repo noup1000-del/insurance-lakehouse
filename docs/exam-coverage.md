@@ -17,16 +17,16 @@ All 45 objectives of the guide have a row below. Compared line by line with the 
 
 | Section | Weight | Covered | Planned | Exercise | Not possible |
 |---|---|---|---|---|---|
-| §1 | 23% | 4 | 4 | 4 | 0 |
+| §1 | 23% | 6 | 2 | 4 | 0 |
 | §2 | 12% | 1 | 2 | 1 | 1 |
 | §3 | 12% | 3 | 1 | 0 | 0 |
-| §4 | 10% | 0 | 5 | 0 | 0 |
+| §4 | 10% | 3 | 2 | 0 | 0 |
 | §5 | 15% | 0 | 4 | 2 | 0 |
 | §6 | 8% | 0 | 5 | 0 | 0 |
 | §7 | 5% | 0 | 2 | 0 | 0 |
-| §8 | 10% | 1 | 2 | 1 | 0 |
+| §8 | 10% | 2 | 1 | 1 | 0 |
 | §9 | 5% | 1 | 1 | 0 | 0 |
-| **Total** | 100% | **10** | **26** | **8** | **1** |
+| **Total** | 100% | **16** | **20** | **8** | **1** |
 
 ## Order of work
 
@@ -34,9 +34,9 @@ Every open objective that Free Edition can run belongs to one package. We build 
 
 | Package | Objectives | Count | Waits for |
 |---|---|---|---|
-| 1. Daily job and monitoring | §1 jobs, control flow, compute; all of §4; §8 job repair | 9 | - |
+| 1. Daily job and monitoring | Built. Left: the [exercise in the Jobs UI](../exercises/jobs-ui.md), for one objective of §1 and one of §4 | 2 | - |
 | 2. Cost and performance, on dev data | All of §5, of which caching and partitioning are exercises; §9 table layout | 7 | - |
-| 3. Governance | All of §6 and §7 | 7 | The erasure job waits for the VACUUM check |
+| 3. Governance | All of §6 and §7; §4 alerts, of which only the security alert is left | 8 | The erasure job waits for the VACUUM check |
 | 4. Prod deploy | §8 CI/CD and Git folders | 1 | The VACUUM check, from 2027-01-02 |
 | 5. Silver and gold extras | §1 test functions; §3 AI functions | 2 | - |
 | 6. Sharing and federation | §2 OpenSharing, federation | 2 | - |
@@ -50,12 +50,12 @@ Every open objective that Free Edition can run belongs to one package. We build 
 | Library conflicts and failed installs: PyPI, local wheels, source archives | `exercises/dependencies`, on serverless, in a pipeline and from a bundle | exercise |
 | UDFs: Python, pandas, SQL, Unity Catalog | `exercises/udfs`; the masks of §6 are SQL functions in Unity Catalog | exercise |
 | Streaming with Lakeflow Pipelines and Auto Loader | [raw_events.py](../src/bronze/transformations/raw_events.py) | covered |
-| Lakeflow Jobs through UI, API and CLI | [monitoring.yml](../resources/monitoring.yml) runs from the CLI; still to do: a schedule, and a run through the API | planned |
+| Lakeflow Jobs through UI, API and CLI | [monitoring.yml](../resources/monitoring.yml): a scheduled job, started from the CLI. Still to do: the [exercise](../exercises/jobs-ui.md) in the UI and through the API | planned |
 | Streaming table or materialized view | [gate.py](../src/quality/transformations/gate.py), at `snapshot_days` | covered |
 | AUTO CDC, SCD type 1 and 2 | [entity_tables.py](../src/silver/transformations/entity_tables.py); from snapshots in [snapshot_tables.sql](../src/silver/transformations/snapshot_tables.sql); removing duplicate events with `claim_events`; [ADR 0005](adr/0005-silver.md) | covered |
 | Structured Streaming or declarative pipelines | `exercises/streaming-state` | exercise |
-| If/Else and For Each in jobs | Daily job: For Each entity, run the checks; If/Else on refused snapshots | planned |
-| Compute, environments, performance mode, retries | Daily job: performance mode and retries. Erasure job: serverless environment, no automatic retries. [views.yml](../resources/views.yml) already has an environment. High memory exists [only for notebook tasks](https://docs.databricks.com/aws/en/jobs/run-serverless-jobs), which we do not use *(check)* | planned |
+| If/Else and For Each in jobs | [monitoring.yml](../resources/monitoring.yml): For Each entity, [check the load](../src/silver/check_entity.py); If/Else on the state of an alert ([ADR 0008](adr/0008-daily-job.md)) | covered |
+| Compute, environments, performance mode, retries | [monitoring.yml](../resources/monitoring.yml): standard performance mode, a serverless environment, and retries decided per task ([ADR 0008](adr/0008-daily-job.md)). Only to study: high memory exists [only for notebook tasks](https://docs.databricks.com/aws/en/jobs/run-serverless-jobs), which we do not use | covered |
 | Tests with `assertDataFrameEqual`, `assertSchemaEqual`, `transform` | Gold transformations. Unit and integration [tests](../tests/) exist, but use plain pytest so far | planned |
 | Watermarks, output modes, `foreachBatch`, checkpoints | `exercises/streaming-state` | exercise |
 
@@ -88,11 +88,11 @@ Every open objective that Free Edition can run belongs to one package. We build 
 
 | Objective | Where | Status |
 |---|---|---|
-| System tables: billing, compute, access, lakeflow | DBUs and run time per job and pipeline, and who read personal data (`access.audit`). See the check below | planned |
-| REST API, CLI and SDK for monitoring | Script that reports recent runs and failures | planned |
-| Pipeline event log | Quality counts per run; [test_quality_gate.py](../tests/data/test_quality_gate.py) already checks it for personal data | planned |
-| Alerts: data quality, business metrics, cost, queries, security, job branching | Data quality works: `waiting_snapshots` in [monitoring.yml](../resources/monitoring.yml). Still to do: an alert on DBUs and one on the claims ratio, and a job that branches on the result | planned |
-| Jobs UI and Jobs API | Same script as the REST API | planned |
+| System tables: billing, compute, access, lakeflow | [monitoring.sql](../src/explorations/monitoring.sql): DBUs and run times per job and pipeline, and who read personal data. See the check below | covered |
+| REST API, CLI and SDK for monitoring | [report_runs.py](../scripts/report_runs.py), with the same question for the CLI and the REST API | covered |
+| Pipeline event log | Quality counts per update in [monitoring.sql](../src/explorations/monitoring.sql), errors and time per flow in [debug_pipeline.sql](../src/explorations/debug_pipeline.sql) | covered |
+| Alerts: data quality, business metrics, cost, queries, security, job branching | [monitoring.yml](../resources/monitoring.yml): a waiting snapshot, the claims ratio from the metric view, DBUs, and a job that branches on an alert. Still to do: a security alert, with the governance package. Only to study: query health and the quality of AI agents | planned |
+| Jobs UI and Jobs API | The API in [report_runs.py](../scripts/report_runs.py). Still to do: the [exercise](../exercises/jobs-ui.md) in the UI | planned |
 
 **Check of the system tables (2026-12-27):** `billing.usage`, `compute.warehouse_events`, `access.audit`, `lakeflow.*` and `query.history` have data. `compute.clusters` is empty, because we only use serverless. `billing.list_prices` and `access.table_lineage` gave an error that the share is not active. So we can report DBUs but not money, and lineage only in Catalog Explorer.
 
@@ -129,7 +129,7 @@ Every open objective that Free Edition can run belongs to one package. We build 
 | Objective | Where | Status |
 |---|---|---|
 | Spark UI, logs, system tables, query profile | `exercises/diagnostics`. Spark UI and cluster logs need classic compute | exercise |
-| Job repair and parameter overrides | Daily job: a failed check repaired with another parameter value. A repair runs the whole For Each task again, [not one iteration](https://docs.databricks.com/aws/en/jobs/repair-job-failures) | planned |
+| Job repair and parameter overrides | A failed check, repaired with another parameter value ([ADR 0008](adr/0008-daily-job.md)); do it yourself in the [exercise](../exercises/jobs-ui.md). A repair runs the whole For Each task again, [not one iteration](https://docs.databricks.com/aws/en/jobs/repair-job-failures) | covered |
 | Declarative Automation Bundles | [databricks.yml](../databricks.yml), [resources](../resources/) | covered |
 | CI/CD with Git folders | [Checks](../.github/workflows/checks.yml) and [bundle validate](../.github/workflows/validate.yml) as a service principal on each pull request, and why OIDC is preferred ([ADR 0007](adr/0007-ci-cd.md)). Still to do: GitHub Actions deploys the bundle; try a Git folder next to it | planned |
 
