@@ -1,0 +1,81 @@
+# Validates the bundle on every pull request (ADR 0007).
+#
+# Place in the flow: before merging, next to checks.yml. This is the only check with a login to
+# Databricks, so it has its own file.
+#
+# Steps:
+# 1. Install the Databricks CLI.
+# 2. Log in as the service principal ci-validate, which has no access to our data.
+# 3. Validate the bundle for dev and prod. Nothing is deployed.
+#
+# The logs of a public repo are public, and `bundle validate` prints the workspace. So all output of
+# the CLI is thrown away, errors too. To see an error, run the same command on your own machine.
+#
+# Exam §8: Declarative Automation Bundles, CI/CD.
+name: validate
+
+on:
+  # Never pull_request_target. That gives the secrets to a pull request from a stranger's fork.
+  # tests/test_workflows.py fails if a workflow uses it.
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  # The name of the required check in the branch protection of main.
+  validate:
+    # Skipped for a pull request from a fork: GitHub gives it no secrets, so the login would fail.
+    # GitHub counts a skipped job as passed. Validate such a pull request by hand before merging.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      DATABRICKS_CLI_VERSION: 1.33.0
+      # Checksum of the file for this version, from the release page. Change both together.
+      DATABRICKS_CLI_SHA256: 42d4eacce0fa5a1fe7a950286b6bf5b59d350c73980abebd1eaec76b8e0879f8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the Databricks CLI
+        run: |
+          file="databricks_cli_${DATABRICKS_CLI_VERSION}_linux_amd64.zip"
+          curl -sSfL -o "$RUNNER_TEMP/$file" \
+            "https://github.com/databricks/cli/releases/download/v${DATABRICKS_CLI_VERSION}/$file"
+          echo "$DATABRICKS_CLI_SHA256  $RUNNER_TEMP/$file" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/$file" databricks -d "$RUNNER_TEMP/cli"
+          echo "$RUNNER_TEMP/cli" >> "$GITHUB_PATH"
+      - name: Validate dev and prod
+        # Only this step gets the secrets. The CLI reads these names by itself.
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+          DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+          # Only log in as a service principal. Otherwise the CLI also tries other ways.
+          DATABRICKS_AUTH_TYPE: oauth-m2m
+        run: |
+          # A separate login, so that a problem with the secret does not look like an error in the bundle.
+          if ! databricks current-user me > /dev/null 2>&1; then
+            echo "::error::Login failed. Has the secret of ci-validate expired, or has it a limited scope? See ADR 0007"
+            exit 1
+          fi
+          failed=0
+          for target in dev prod; do
+            # --strict: a warning fails too.
+            # --var: a fixed value replaces the lookup of the warehouse by name, so ci-validate needs
+            # no warehouse. The value is not checked, and nothing is deployed with it.
+            if databricks bundle validate --strict -t "$target" --var warehouse_id=not-used > /dev/null 2>&1; then
+              echo "$target: passed"
+            else
+              echo "::error::$target: failed. Run on your machine: databricks bundle validate --strict -t $target"
+              failed=1
+            fi
+          done
+          exit "$failed"
