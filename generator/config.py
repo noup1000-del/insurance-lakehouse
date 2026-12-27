@@ -90,7 +90,8 @@ class PaymentRules(_Checked):
 class Product:
     """One insurance product: its term, price and claim causes.
 
-    `term_days` and `sum_insured` are ranges.
+    `term_days` and `sum_insured` are ranges, and so is `claim_share`: the claimed amount as a share
+    of the sum insured.
     """
 
     code: str
@@ -98,6 +99,7 @@ class Product:
     payment_frequency: str
     sum_insured: tuple[int, int]
     annual_rate: float
+    claim_share: tuple[float, float]
     loss_codes: tuple[str, ...]
     attributes: tuple[str, ...]
 
@@ -106,6 +108,9 @@ class Product:
             low, high = getattr(self, name)
             if not 0 < low <= high:
                 raise ValueError(f"{self.code}: {name} must be a positive [low, high] range")
+        low, high = self.claim_share
+        if not 0 < low <= high <= 1:
+            raise ValueError(f"{self.code}: claim_share must be a [low, high] range within 0 and 1")
         if self.payment_frequency not in ("monthly", "single"):
             raise ValueError(f"{self.code}: unknown payment_frequency {self.payment_frequency!r}")
         if not self.loss_codes:

@@ -39,3 +39,21 @@ def test_unknown_product_attribute_is_rejected(raw):
     raw["entities"]["life"]["products"][0]["attributes"] = ["shoe_size"]
     with pytest.raises(ValueError, match="shoe_size"):
         parse_config(raw)
+
+
+# Proves that a claim can never be larger than the sum insured.
+def test_claim_share_above_one_is_rejected(raw):
+    raw["entities"]["life"]["products"][0]["claim_share"] = [0.5, 1.5]
+    with pytest.raises(ValueError, match="claim_share"):
+        parse_config(raw)
+
+
+# Proves that the claims of a product fit its price: a year of claims, before rejections, costs 20%
+# to 100% of a year of premium. A sanity check on the settings of the generated data only. Real
+# insurers can pay out more than they earn.
+def test_claims_fit_the_price_of_each_product():
+    config = load_config()
+    claims_per_year = config.daily.claim_rate * 365
+    for product in (p for products in config.entities.values() for p in products):
+        expected = claims_per_year * sum(product.claim_share) / 2 / product.annual_rate
+        assert 0.2 <= expected <= 1, f"{product.code}: {expected:.0%}"

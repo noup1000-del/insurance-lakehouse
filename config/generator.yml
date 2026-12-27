@@ -42,18 +42,22 @@ payments:
 
 # Amounts are in whole rupiah. annual_rate is the yearly price as a share of
 # the sum insured; single payments are charged pro rata for the term.
+# claim_share is the claimed amount as a share of the sum insured, chosen so that a year of claims
+# costs less than a year of premium. Claims are small but far too frequent: claim_rate gives about
+# 0.7 per policy per year, because a realistic rate would leave almost no life claims to test with
+# (ADR 0006, section 6).
 entities:
   life:
     products:
-      - {code: term_life, term_days: [1825, 7300], payment_frequency: monthly, sum_insured: [100000000, 2000000000], annual_rate: 0.004, loss_codes: [I21, C34, I63], attributes: []}
-      - {code: health, term_days: [365, 365], payment_frequency: monthly, sum_insured: [50000000, 500000000], annual_rate: 0.03, loss_codes: [A90, K35, J18, E11], attributes: []}
-      - {code: unit_linked, term_days: [3650, 7300], payment_frequency: monthly, sum_insured: [100000000, 1000000000], annual_rate: 0.02, loss_codes: [I21, C50], attributes: [fund_code]}
+      - {code: term_life, term_days: [1825, 7300], payment_frequency: monthly, sum_insured: [100000000, 2000000000], annual_rate: 0.004, claim_share: [0.0005, 0.0045], loss_codes: [I21, C34, I63], attributes: []}
+      - {code: health, term_days: [365, 365], payment_frequency: monthly, sum_insured: [50000000, 500000000], annual_rate: 0.03, claim_share: [0.01, 0.07], loss_codes: [A90, K35, J18, E11], attributes: []}
+      - {code: unit_linked, term_days: [3650, 7300], payment_frequency: monthly, sum_insured: [100000000, 1000000000], annual_rate: 0.02, claim_share: [0.002, 0.018], loss_codes: [I21, C50], attributes: [fund_code]}
   syariah:
     products:
-      - {code: family_takaful, term_days: [1825, 7300], payment_frequency: monthly, sum_insured: [50000000, 1000000000], annual_rate: 0.004, loss_codes: [I21, C34, I63], attributes: [tabarru_flag]}
-      - {code: health_takaful, term_days: [365, 365], payment_frequency: monthly, sum_insured: [50000000, 300000000], annual_rate: 0.03, loss_codes: [A90, K35, J18], attributes: [tabarru_flag]}
+      - {code: family_takaful, term_days: [1825, 7300], payment_frequency: monthly, sum_insured: [50000000, 1000000000], annual_rate: 0.004, claim_share: [0.0005, 0.0045], loss_codes: [I21, C34, I63], attributes: [tabarru_flag]}
+      - {code: health_takaful, term_days: [365, 365], payment_frequency: monthly, sum_insured: [50000000, 300000000], annual_rate: 0.03, claim_share: [0.01, 0.07], loss_codes: [A90, K35, J18], attributes: [tabarru_flag]}
   general:
     products:
-      - {code: motor, term_days: [365, 365], payment_frequency: monthly, sum_insured: [15000000, 600000000], annual_rate: 0.03, loss_codes: [COLLISION, THEFT, FLOOD], attributes: [vehicle_plate]}
-      - {code: property, term_days: [365, 365], payment_frequency: single, sum_insured: [200000000, 5000000000], annual_rate: 0.002, loss_codes: [FIRE, FLOOD, EARTHQUAKE], attributes: [property_address]}
-      - {code: travel, term_days: [5, 30], payment_frequency: single, sum_insured: [50000000, 500000000], annual_rate: 0.02, loss_codes: [MEDICAL, LUGGAGE, CANCELLATION], attributes: []}
+      - {code: motor, term_days: [365, 365], payment_frequency: monthly, sum_insured: [15000000, 600000000], annual_rate: 0.03, claim_share: [0.005, 0.055], loss_codes: [COLLISION, THEFT, FLOOD], attributes: [vehicle_plate]}
+      - {code: property, term_days: [365, 365], payment_frequency: single, sum_insured: [200000000, 5000000000], annual_rate: 0.002, claim_share: [0.0002, 0.0024], loss_codes: [FIRE, FLOOD, EARTHQUAKE], attributes: [property_address]}
+      - {code: travel, term_days: [5, 30], payment_frequency: single, sum_insured: [50000000, 500000000], annual_rate: 0.02, claim_share: [0.005, 0.025], loss_codes: [MEDICAL, LUGGAGE, CANCELLATION], attributes: []}
