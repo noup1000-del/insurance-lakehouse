@@ -64,7 +64,8 @@ variables:
     default: "1.0"
   daily_dbu_limit:
     description: Send an email when the workspace used more DBUs than this on the day before
-    # Our choice: the busiest day so far used about 30 (2026-12-26, building and testing in dev).
+    # Our choice. A normal day is about 2, a day of building and testing in dev 30 to 96. What those
+    # days consist of, and why free Genie usage is in the count: ADR 0008, "What a day costs".
     default: "50"
 
 experimental:

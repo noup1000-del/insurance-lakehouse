@@ -55,6 +55,27 @@ It is defined in [monitoring.yml](../../resources/monitoring.yml).
 
 The schedule has no `pause_status`. Development mode then pauses it in dev, and it is active in prod. With an explicit `UNPAUSED`, it was also active in dev. A unit test guards this.
 
+## What a day costs
+
+The DBU alert fired on 2026-12-28, for 95.9 DBUs on 2026-12-27. Measured with query 1 of [monitoring.sql](../../src/explorations/monitoring.sql):
+
+| DBUs | Development day (2026-12-27) | Normal day (estimate) |
+|---|---|---|
+| Genie Code, free tokens (`GENIE_FREE_USAGE`) | 35.6 | 0 |
+| SQL warehouse | 21.5 | 1.1 |
+| Pipelines: ours 14.7, tests 6.9 | 21.5 | 0.3 |
+| VS Code connection (`ssh-server-bootstrap`) | 15.3 | 0 |
+| Predictive Optimization | 0.9 | up to 0.9 |
+| Job tasks and the rest | 1.2 | 0.1 |
+| **Total** | **95.9** | **1.5 to 2.5** |
+
+- **The daily job did not cause it.** Its two runs in standard mode used about 0.7 DBUs together, without the warehouse.
+- **A normal day is an estimate:** no day had only the job. It is one run in standard mode without new files, plus about 17 minutes of warehouse. New files add to it: a full refresh of everything took 1.1 DBUs.
+- **The warehouse is the largest part of a normal day.** It uses 4 DBUs per hour while it is on, also when idle, and stops after 10 minutes without a query.
+- **Genie Code is not compute.** Databricks [does not bill it](https://docs.databricks.com/aws/en/genie/monitor-cost) up to 150 DBUs per user per month. The docs do not say whether it counts for the quota of Free Edition.
+
+**Proposal, not decided:** keep the limit at 50, and leave `GENIE_FREE_USAGE` out of the alert. 2026-12-27 would still fire, with 60.4. The next highest day, 2026-12-26, would be 26.9. A higher limit would only hide compute. The limit guards the shared quota: a daily job that becomes ten times as expensive stays below it.
+
 ## Proof
 
 Tested on 2026-12-27 with the real code in separate schemas, which are removed again.

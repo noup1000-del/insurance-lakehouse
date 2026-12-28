@@ -9,11 +9,10 @@ Personal context is in `CLAUDE.local.md`, which is not in Git.
 - I want to *learn*, not just receive code. Before writing a component, briefly explain the design and the Databricks concept behind it (see `CLAUDE.local.md` for the learning goal). Keep explanations short.
 - Propose a plan first and wait for my OK before creating or changing many files.
 - Work in small steps: one component at a time, each runnable and committed separately.
-- Keep the design docs current and short: update them in the same change as the design, and link to ADRs instead of repeating them.
+- **Whenever code is added, moved, renamed or removed, update `docs/technical-design.md` and `docs/exam-coverage.md` in the same change.** In the exam coverage: the status, the counts, the link to the file with its function, table or flow, and the test that proves it. Keep both short: one line per objective, and link to ADRs instead of repeating them.
 - When there is a real design choice, write it up as a decision record in `docs/adr/` (context, options, choice, trade-off).
 - If you're unsure about a current Databricks API or feature, say so and check the official Databricks docs instead of guessing. APIs change fast (e.g. DLT → Lakeflow Pipelines, `apply_changes` → AUTO CDC, Asset Bundles → Declarative Automation Bundles, Delta Sharing → OpenSharing). Use the current names.
 - Before any Databricks work, load the matching databricks-* skill (pipelines, dabs, jobs, unity-catalog, etc.), and still check the current docs for exact behaviour.
-- Keep docs/exam-coverage.md current: update the status when a change covers an objective.
 
 ## Platform constraints
 - **Databricks Free Edition**: serverless only, no custom clusters, limited compute. Design everything to run on serverless. Flag any feature that Free Edition doesn't support.
