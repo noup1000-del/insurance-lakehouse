@@ -13,6 +13,7 @@ Decisions and work that are planned but not started.
 
 - **The job itself is not built.** So the erasure log is empty, and landing, bronze, quarantine and the silver history still hold rows of erased people. Only gold leaves them out.
 - **Late policies of an erased customer:** their claims, payments and claim events reach silver until the job has logged the policy. The job must therefore look for new policies on every run while a request is open; that is at least 7 days, longer than rows are late. [ADR 0003](adr/0003-right-to-erasure.md), section 5, explains why we do not block them with a policy map. Test 3 in `experiments/silver` shows it, and must be changed when the job is built.
+- **`gold.claim_status_history`:** the job must load it after the deletes in silver, and check, purge and `VACUUM` it like the silver tables ([ADR 0003](adr/0003-right-to-erasure.md), section 8). Until the job exists, it keeps people whose request arrives after their claims.
 - **Gold must switch to the erasure log first.** Gold leaves out erased people by the requests in `bronze.checked_events` ([ADR 0006](adr/0006-gold.md), section 1). The job removes a request from bronze when it is closed ([ADR 0003](adr/0003-right-to-erasure.md), section 3), and that filter then no longer knows the person. So before the job may remove any request, gold must filter on `governance.erasure_log`, with the same keyed hash as silver. Until then, a request may not be removed.
 
 ## CI/CD
@@ -25,7 +26,6 @@ Decisions and work that are planned but not started.
 
 All planned objectives, and the order in which we build them, are in the [exam coverage](exam-coverage.md). Agreed on how to build these:
 
-- **Change Data Feed:** gold keeps reading silver through materialized views. Only a separate table with claim status changes uses the feed. This needs a change to [ADR 0003](adr/0003-right-to-erasure.md), and the erasure job must clean that table too.
 - **ABAC masks:** exempt the identity that runs the pipeline. Otherwise gold [stores the masked values for good](https://docs.databricks.com/aws/en/data-governance/unity-catalog/abac/requirements).
 - **Loss code:** `loss_code` in the silver claims and in `claim_events` is a candidate for a column mask, because for health claims it is a diagnosis. Gold already leaves it out ([ADR 0006](adr/0006-gold.md), section 1).
 - **`ai_query`:** the generator must first add a claim description. Test it inside the pipeline before that. Tested by hand on 2026-12-27: it works on the SQL warehouse, and six invented claims were classified correctly.
@@ -38,6 +38,7 @@ All planned objectives, and the order in which we build them, are in the [exam c
 
 Not decided:
 
+- **Shorter auto stop of the warehouse:** 1 instead of 10 minutes. Calculated from the queries of 2026-12-26 and 27: about 10.6 DBUs instead of 28.4. [Possible for serverless through the API](https://docs.databricks.com/aws/en/compute/sql-warehouse/create), 5 minutes is the minimum in the UI. Not tried on Free Edition.
 - **Let `check_dbus` wait for `load`:** it now starts the warehouse at the beginning of the run, which then runs idle during the load.
 
 ## Known and accepted

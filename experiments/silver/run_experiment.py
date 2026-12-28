@@ -19,7 +19,9 @@ Steps. Each one ends with a check, and the first difference stops the script:
    silver. The chains Life 4 and General 8 are removed in the same way, but NOT logged. They are the
    control.
 3. Deliver late rows for all of them, half of the Life customers of day 4, and a complete day 5.
-4. Deliver the rest of day 4.
+4. Deliver the rest of day 4, and an erasure request for General 1.
+5. Delete the claims of General 1 in the silver history only.
+6. Fully refresh the claims history of General.
 
 What must happen, and why:
 - General 2, only deleted: stays out, because AUTO CDC remembers the delete (tombstone).
@@ -33,12 +35,16 @@ What must happen, and why:
 - Late claim events for the same policies behave like the claims, in the shared table: that of an
   erased policy stays out, those of the control and of the same policy ID in another entity come in.
 - Life waits at day 4 and does not jump to day 5, while General continues.
+- gold.claim_status_history equals the claims history of silver after every load, without the people
+  who have an erasure request. It reads a change data feed, so a delete in silver must arrive there
+  by itself (step 3), also when the person is on the list of requests (step 5). And a full refresh
+  of its source must not give rows twice (step 6). ADR 0003, section 8.
 
 Run it only on a fresh deployment, because the pipeline remembers what it has loaded.
 
-The results of 2026-12-27 are in ADR 0005.
+The results of 2026-12-27 are in ADR 0005, and those of the status history in ADR 0003.
 
-Exam §6: right to erasure. Exam §1: AUTO CDC (tombstones, snapshots).
+Exam §6: right to erasure. Exam §1: AUTO CDC (tombstones, snapshots). Exam §5: Change Data Feed.
 """
 
 import base64
@@ -186,6 +192,14 @@ def event_file(entity: str, numbers: list[int]) -> tuple[str, str]:
     return f"{folder}/claim_events_20260103T00.jsonl", "".join(lines)
 
 
+def request_file(number: int) -> tuple[str, str]:
+    """An erasure request for one customer of General. Gold leaves such a person out."""
+    row = {"request_id": f"ER{number:07d}", "customer_id": key("customers", number)}
+    row["requested_at"] = "2026-01-03T00:00:00.000000+00:00"
+    folder = "general/erasure_requests/ingest_date=2026-01-03"
+    return f"{folder}/erasure_requests_{number}.jsonl", json.dumps(row) + "\n"
+
+
 # The same operation for the whole chain of some customers.
 def chain(operation: str, numbers: list[int], time: str) -> list[tuple]:
     return [change(operation, domain, n, time) for domain in DOMAINS for n in numbers]
@@ -203,15 +217,16 @@ def run(*command: str) -> str:
     return result.stdout
 
 
-def deliver_and_load(files: list[tuple[str, str]]) -> None:
+def deliver_and_load(files: list[tuple[str, str]], *options: str) -> None:
     """Upload the files and run one update of the pipeline."""
     with tempfile.TemporaryDirectory() as folder:
         for path, text in files:
             target = Path(folder, path)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(text, encoding="utf-8", newline="\n")
-        run("databricks", "fs", "cp", "-r", folder, FILES)
-    run("databricks", "bundle", "run", "silver_test")
+        if files:
+            run("databricks", "fs", "cp", "-r", folder, FILES)
+    run("databricks", "bundle", "run", "silver_test", *options)
 
 
 def check(what: str, query: str, expected: list) -> None:
@@ -238,6 +253,32 @@ def check_chain(what: str, entity: str, expected: dict[int, tuple[int, int, int]
     rows = [(number, *counts) for number, counts in expected.items()]
     for domain in DOMAINS:
         check(f"{what} [{domain}]", presence(entity, domain, list(expected)), rows)
+
+
+def check_status(what: str, left_out: list[int]) -> None:
+    """gold.claim_status_history must equal the claims history, without some claims of General."""
+    silver = " UNION ALL ".join(
+        f"""SELECT '{entity}' AS entity, claim_id, policy_id, status,
+            CAST(__START_AT AS TIMESTAMP) AS status_from, CAST(__END_AT AS TIMESTAMP) AS status_to
+            FROM {S}.{entity}_claims_history"""
+        for entity in ("life", "syariah", "general")
+    )
+    ids = ", ".join(f"'{key('claims', n)}'" for n in left_out) or "''"
+    expected = f"SELECT * FROM ({silver}) WHERE NOT (entity = 'general' AND claim_id IN ({ids}))"
+    found = f"SELECT * FROM {S}.claim_status_history"
+    # EXCEPT ALL and not EXCEPT: that one removes duplicates first, and would hide a double row.
+    check(
+        f"status history: {what}",
+        f"""SELECT (SELECT count(*) FROM ({expected} EXCEPT ALL {found})) AS missing,
+            (SELECT count(*) FROM ({found} EXCEPT ALL {expected})) AS extra,
+            (SELECT count(*) > 0 FROM {S}.claim_status_history) AS has_rows""",
+        [(0, 0, True)],
+    )
+
+
+def statuses(entity: str, number: int) -> str:
+    return f"""SELECT status, status_to IS NULL AS now FROM {S}.claim_status_history
+        WHERE entity = '{entity}' AND claim_id = '{key("claims", number)}' ORDER BY status_from"""
 
 
 def log_erasure(entity: str, number: int) -> None:
@@ -274,7 +315,10 @@ def main() -> None:
 
     print("Step 1: first load")
     first = [*chain("I", [1, 3, 7, 8], "01 08"), change("I", "customers", 2, "01 08")]
+    # Claim 10 moves a step within this load. Only the history has both statuses.
+    first += [change("I", "claims", 10, "01 08", policy_id=key("policies", 1))]
     deletes = [*chain("D", [7, 8], "02 10"), change("D", "customers", 2, "02 10")]
+    deletes += [change("U", "claims", 10, "02 09", policy_id=key("policies", 1), status=2)]
     files = [life_file(domain, day, LIFE) for domain in DOMAINS for day in (1, 2)]
     deliver_and_load([*files, *general_files(1, first), *general_files(2, deletes)])
     check_chain("Life 3 and 4 are there", "life", {3: there, 4: there})
@@ -283,6 +327,9 @@ def main() -> None:
         "general",
         {1: there, 3: there, 7: closed, 8: closed},
     )
+    check_status("equals silver", [])
+    both = [("REPORTED", False), ("UNDER_REVIEW", True)]
+    check("status history: two steps in one load", statuses("general", 10), both)
 
     print("Step 2: erase Life 3 and General 7; remove Life 4 and General 8 without logging them")
     log_erasure("life", 3)
@@ -291,6 +338,11 @@ def main() -> None:
     remove("general", [7, 8])
     check_chain("Life 3 and 4 are gone", "life", {3: gone, 4: gone})
     check_chain("General 7 and 8 are gone", "general", {7: gone, 8: gone})
+    check(
+        "status history: Life 3 is still there until the next load",
+        statuses("life", 3),
+        [("REPORTED", True)],
+    )
 
     print("Step 3: late rows, half of the Life customers of day 4, and a complete day 5")
     remaining = [number for number in LIFE if number not in (3, 4)]  # the source deleted them
@@ -304,6 +356,9 @@ def main() -> None:
     new += [change("I", "policies", 9, "01 21", customer_id=key("customers", 7))]
     # Policy 3 is erased at Life but not at General, and policy 7 the other way round.
     files += [event_file("life", [3, 4, 7]), event_file("general", [3, 7, 8, 9])]
+    new += [change("U", "claims", 10, "03 09", policy_id=key("policies", 1), status=3)]
+    # The control General 8 comes back in silver. With a request, gold must leave it out.
+    files += [request_file(8)]
     deliver_and_load([*files, *general_files(3, [*late, *new])])
     check(
         "the late rows passed the gate, so only silver can have stopped them",
@@ -311,8 +366,12 @@ def main() -> None:
             WHERE ingest_date = '2026-01-03' AND size(_quarantine_reasons) = 0
               AND (operation = 'U' OR _file_path LIKE '%_late.csv')
             GROUP BY entity ORDER BY entity""",
-        [("general", 9), ("life", 8)],
+        [("general", 10), ("life", 8)],
     )
+    check_status("follows the deletes in silver, and leaves out General 8", [8])
+    check("status history: the erased Life 3 is gone", statuses("life", 3), [])
+    three = [("REPORTED", False), ("UNDER_REVIEW", False), ("APPROVED", True)]
+    check("status history: a later step closes the one before", statuses("general", 10), three)
     check_chain(
         "test 3, General: erased 7 stays out, control 8 is back",
         "general",
@@ -361,7 +420,8 @@ def main() -> None:
 
     print("Step 4: the rest of day 4")
     # The same day under another name: Auto Loader reads each path only once.
-    deliver_and_load([life_file("customers", 4, remaining[1::2], "_rest")])
+    deliver_and_load([life_file("customers", 4, remaining[1::2], "_rest"), request_file(1)])
+    check("status history: a later request does not clean", statuses("general", 10), three)
     check(
         "test 4: Life loaded day 4 and then day 5",
         f"""SELECT customer_id, city, __START_AT::string, __END_AT::string
@@ -377,6 +437,20 @@ def main() -> None:
     )
     check("test 4: still 59 current", f"SELECT count(*) FROM {S}.life_customers", [59])
     check_chain("the erased chain is still out", "life", {3: gone})
+
+    print("Step 5: delete the claims of General 1 in the silver history only")
+    ids = f"'{key('claims', 1)}', '{key('claims', 10)}'"
+    spark.sql(f"DELETE FROM {S}.general_claims_history WHERE claim_id IN ({ids})")
+    deliver_and_load([])
+    # Customer 1 has a request and policy 1 still exists, so the filter knows this person.
+    check("status history: the filter lets the delete through", statuses("general", 10), [])
+    check_status("equals silver", [8])
+
+    print("Step 6: fully refresh the claims history of General")
+    target = f"{S}.general_claims_history"
+    deliver_and_load([], "--full-refresh", target, "--refresh", f"{S}.claim_status_history")
+    # The claims 1 and 10 are back in silver, because bronze still had them.
+    check_status("no row twice, and the person with a request stays out", [1, 8, 10])
     print("All checks passed.")
 
 
