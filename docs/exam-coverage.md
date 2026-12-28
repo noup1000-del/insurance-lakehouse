@@ -118,8 +118,8 @@ Details the guide asks for that a row below does not show yet. They do not chang
 
 | Objective | Implemented in | Proven by | Status |
 |---|---|---|---|
-| Least privilege, on data and workspace resources | [ADR 0007](adr/0007-ci-cd.md): rights of `ci-validate` and the warehouse, set by hand. To do: grants per schema, with a second group *(check)* | – | partly |
-| ABAC with governed tags | To do: `pii` tag with one mask policy, row filter per entity in gold *(check)* | – | planned |
+| Least privilege, on data and workspace resources | [ADR 0007](adr/0007-ci-cd.md): rights of `ci-validate` and the warehouse, set by hand. To do: grants per schema, to a group per entity | – | partly |
+| ABAC with governed tags | Tested, not built: [run_experiment.py](../experiments/governance/run_experiment.py) → `create_policies` ([ADR 0009](adr/0009-access-and-masking.md)). To do: tags, masks and row filters in silver and gold | – | planned |
 | Anonymization and pseudonymization: hashing, tokenization, suppression, generalization | [tables.py](../src/silver/tables.py) → `erasure_hash` (hashing); [gold.yml](../config/gold.yml) → no names or contact details (suppression), `birth_year` (generalization). To do: tokenization, masks in silver | [test_gold](../tests/test_gold.py) → `test_no_direct_personal_data` *(unit)* | partly |
 | PII detection and masking, batch and streaming | To do: a test that every personal column has the `pii` tag; Data Classification *(check)* | – | planned |
 | Purging, retention and right to erasure | [entity_tables.py](../src/silver/transformations/entity_tables.py) → `not_erased`; [dimensions.py](../src/gold/dimensions.py) → `erased_sql`; [setup_erasure.py](../scripts/setup_erasure.py) → `create_log`. To do: the erasure job ([ADR 0003](adr/0003-right-to-erasure.md)) | [test_gold_facts](../tests/data/test_gold_facts.py) → `test_no_erased_person_in_any_gold_table` | partly |

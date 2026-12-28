@@ -151,7 +151,7 @@ We cannot count on removing a row from either of them. Databricks warns that a p
 - **An erasure counts as complete only after `VACUUM` has run on silver, `claim_status_versions` included, and on gold**, not when queries no longer show the person.
 - This holds for every AUTO CDC target, so also for the silver tables that nobody reads as a feed.
 - **AUTO CDC keeps a marker with the key of a deleted row** in `claim_status_versions` too, here the claim ID. The job must check that it is gone before it closes the request.
-- Whoever may read the silver tables can read their feed. Row filters and masks need a check here before they are used: Databricks [refuses some feeds](https://docs.databricks.com/aws/en/delta/delta-change-data-feed) of tables that have them.
+- Whoever may read the silver tables can read their feed. Masks and row filters also work in this feed, and the exempt pipeline can still read it ([ADR 0009](0009-access-and-masking.md)). Databricks [refuses the automatic feed](https://docs.databricks.com/aws/en/delta/delta-change-data-feed) of such tables for everyone who is not exempt.
 
 **Why AUTO CDC and not an append-only log of changes:** a log would keep the deleted person as a row with the change type `delete`, and a full refresh of silver would add every row again.
 

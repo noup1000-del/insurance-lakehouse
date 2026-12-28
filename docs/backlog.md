@@ -26,7 +26,7 @@ Decisions and work that are planned but not started.
 
 All planned objectives, and the order in which we build them, are in the [exam coverage](exam-coverage.md). Agreed on how to build these:
 
-- **ABAC masks:** exempt the identity that runs the pipeline. Otherwise gold [stores the masked values for good](https://docs.databricks.com/aws/en/data-governance/unity-catalog/abac/requirements).
+- **ABAC masks and row filters:** the design and the test results are in [ADR 0009](adr/0009-access-and-masking.md). The service principal `governance-test` is still there for it, without a secret or rights. Delete it when the governance package is done.
 - **Loss code:** `loss_code` in the silver claims and in `claim_events` is a candidate for a column mask, because for health claims it is a diagnosis. Gold already leaves it out ([ADR 0006](adr/0006-gold.md), section 1).
 - **`ai_query`:** the generator must first add a claim description. Test it inside the pipeline before that. Tested by hand on 2026-12-27: it works on the SQL warehouse, and six invented claims were classified correctly.
   - `databricks-meta-llama-3-1-8b-instruct` is still listed, but is refused as deprecated.
