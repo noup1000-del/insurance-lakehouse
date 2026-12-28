@@ -13,7 +13,6 @@ flowchart LR
     bronze --> gate["Quality gate<br/>checked_events"]
     gate -->|rejected rows| quarantine["Quarantine<br/>1 table per source table"]
     gate --> days["snapshot_days"]
-    days --> alert["Alert email"]
     gate -->|"good rows, AUTO CDC"| silver["Silver<br/>current + history,<br/>claim_events"]
     days -.->|"wait at a refused day"| silver
     silver --> dims["Gold<br/>dimensions"]
@@ -22,6 +21,10 @@ flowchart LR
     facts --> gold["Gold<br/>KPI table,<br/>metric view"]
     silver --> facts
     gold -.-> dash["Dashboard"]
+    silver --> checks["Daily job<br/>checks + alerts"]
+    days --> checks
+    gold --> checks
+    checks --> mail["Email"]
 
     subgraph governance ["Governance: erasure"]
         log["erasure_log<br/>(keyed hashes)"]
@@ -53,19 +56,40 @@ One catalog per environment, `insurance_dev` and `insurance_prod`, with the same
 | `gold` | `kpi_claims_ratio`: sums per entity, product and month; `mv_claims_ratio`: metric view with the ratios | Dev |
 | `gold` | Row filters per entity | Planned |
 
-## Pipeline and job
+## Pipeline and jobs
 
 | Object | What it does |
 |---|---|
 | Pipeline `insurance_lakehouse` | One serverless, triggered pipeline for all layers |
-| Job `load_and_check` | Runs the pipeline, checks each entity and evaluates the alerts, daily at 06:00 Jakarta time ([ADR 0008](adr/0008-daily-job.md)). Paused in dev |
+| Job `load_and_check` | The daily job: loads, checks and alerts, at 06:00 Jakarta time. Paused in dev |
 | Job `deploy_views` | Creates or changes the metric views. Run it after a deployment ([ADR 0006](adr/0006-gold.md), section 7) |
-| Alert `waiting_snapshots` | Sends an email when a snapshot day was refused |
-| Alert `claims_ratio` | Sends an email when the newest month of an entity is above `claims_ratio_limit`. A business signal, not a data check |
-| Alert `daily_dbus` | Sends an email when the workspace used more than `daily_dbu_limit` DBUs yesterday |
+
+### The daily job
+
+Defined in [monitoring.yml](../resources/monitoring.yml). Why it works this way, and what it costs: [ADR 0008](adr/0008-daily-job.md).
+
+| Task | Runs | Result |
+|---|---|---|
+| `load` | First | One update of the pipeline, in standard performance mode. One retry |
+| `check_entities` | After `load`, once per entity | [check_entity.py](../src/silver/check_entity.py) **fails the run** when keys are lost or added, or when an entity is behind the others |
+| `check_waiting_snapshots` | After `load`, also when that failed | Alert `waiting_snapshots`: email when a snapshot day was refused |
+| `all_days_loaded` | After that alert | If/Else: continues only when no day is waiting |
+| `check_claims_ratio` | Only when all days are loaded | Alert `claims_ratio`: email when the newest month of an entity is above `claims_ratio_limit`. A business signal |
+| `check_dbus` | At the start, needs no load | Alert `daily_dbus`: email when the whole workspace used more than `daily_dbu_limit` DBUs yesterday, free Genie usage included |
+
+Emails go to whoever deploys, also when a run fails.
+
+### Monitoring by hand
+
+| Question | Where |
+|---|---|
+| What is running, and which task failed? | `python scripts/report_runs.py` |
+| Cost, run times, retries and who read personal data | [monitoring.sql](../src/explorations/monitoring.sql), on the system tables. These are some hours behind |
+| How many rows broke each quality rule? | [monitoring.sql](../src/explorations/monitoring.sql), query 4, on the event log of the pipeline |
+| Why did an update fail, or where is a row? | [How to debug](#how-to-debug) |
 
 - **Start a load with the job, not the pipeline:** only the job runs the checks and the alerts.
-- **Limits** are variables in [databricks.yml](../databricks.yml), so each target can have its own.
+- **The limits** are variables in [databricks.yml](../databricks.yml), so each target can have its own.
 - **A failed check:** fix the cause and repair the run. The load is not repeated.
 - **Do not rename flows:** a renamed flow reads all files again.
 
@@ -154,7 +178,6 @@ Done once, on 2026-12-27, for the smaller claim amounts ([ADR 0006](adr/0006-gol
 | A fact has an unknown customer or policy | The parent is probably in quarantine: query 3 with the ID of the parent |
 | The logic of one table | Print the SQL that the helper module makes, and run it in the SQL editor. It is plain text |
 
-- **Cost, history and access:** [monitoring.sql](../src/explorations/monitoring.sql) has queries on the system tables and the event log.
 - **Prove a change before the full run:** `pytest` first, then `--validate-only`, then `--refresh <table>` for one table.
 - **A full refresh is not a way to debug.** Never do it for `raw_events` (the only exception is a [test-data reset](#resetting-the-test-data)), and use `recheck_quality.py` for the gate.
 - **Low Photon use is not always a problem.** The refresh of `silver.syariah_policies` with 26% Photon read one row, and used 0.3 seconds of task time: mostly the fixed work of a stream and a merge. Our code has no Python UDFs, and `EXPLAIN` reports the generated SQL as fully supported by Photon. The large batch queries, such as the gate, run for about 80% in Photon.

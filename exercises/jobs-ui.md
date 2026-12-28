@@ -48,4 +48,4 @@ databricks api post /api/2.2/jobs/run-now --json '{"job_id": <job id>}'
 | No retries at all on serverless | `max_retries: 0` **and** `disable_auto_optimization: true` |
 | Start one job from another system | `jobs/run-now`, with `job_parameters` |
 
-When you are done, change the two rows about the Jobs UI in the [exam coverage](../docs/exam-coverage.md) to covered.
+Done on 2026-12-28 ([exam coverage](../docs/exam-coverage.md)).

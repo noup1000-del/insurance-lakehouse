@@ -28,8 +28,18 @@ All planned objectives, and the order in which we build them, are in the [exam c
 - **Change Data Feed:** gold keeps reading silver through materialized views. Only a separate table with claim status changes uses the feed. This needs a change to [ADR 0003](adr/0003-right-to-erasure.md), and the erasure job must clean that table too.
 - **ABAC masks:** exempt the identity that runs the pipeline. Otherwise gold [stores the masked values for good](https://docs.databricks.com/aws/en/data-governance/unity-catalog/abac/requirements).
 - **Loss code:** `loss_code` in the silver claims and in `claim_events` is a candidate for a column mask, because for health claims it is a diagnosis. Gold already leaves it out ([ADR 0006](adr/0006-gold.md), section 1).
-- **`ai_query`:** the generator must first add a claim description. Test it inside the pipeline before that.
+- **`ai_query`:** the generator must first add a claim description. Test it inside the pipeline before that. Tested by hand on 2026-12-27: it works on the SQL warehouse, and six invented claims were classified correctly.
+  - `databricks-meta-llama-3-1-8b-instruct` is still listed, but is refused as deprecated.
+  - With `failOnError => false`, the answer is in the field `result`, not `response`.
+  - Models answer `Motor`, `motor` or `Motor.`: clean the answer, or use `ai_classify`, which returned exactly the given labels.
 - **Security alert:** the last part of the alert objective in exam §4, for example on a changed grant. Build it with the grants of the governance package.
+
+## Cost
+
+Proposed in [ADR 0008](adr/0008-daily-job.md#what-a-day-costs), not decided:
+
+- **Leave free Genie usage out of the DBU alert.**
+- **Let `check_dbus` wait for `load`:** it now starts the warehouse at the beginning of the run, which then runs idle during the load.
 
 ## Known and accepted
 
