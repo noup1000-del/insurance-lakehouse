@@ -102,7 +102,7 @@ def _union(sources: list[SourceTable], domain: str, columns: str, silver: str) -
     )
 
 
-def _not_erased(sources: list[SourceTable], silver: str, events: str) -> str:
+def erased_policies_sql(sources: list[SourceTable], silver: str, events: str) -> str:
     """Common table expressions with the policies of erased people, whose facts are left out.
 
     The source normally deletes these facts itself. But a request can arrive first, and then the
@@ -165,7 +165,7 @@ def premium_fact(sources: list[SourceTable], silver: str, gold: str, events: str
     dates = {"due_date_key": "due_date", "paid_date_key": "paid_date"}
     columns = "payment_id, policy_id, due_date, paid_date, amount, method, status"
     query = f"""
-        WITH {_not_erased(sources, silver, events)},
+        WITH {erased_policies_sql(sources, silver, events)},
         payments AS (
             SELECT * FROM ({_union(sources, "payments", columns, silver)})
             LEFT ANTI JOIN erased_policies USING (entity, policy_id))
@@ -223,7 +223,7 @@ def claims_fact(sources: list[SourceTable], silver: str, gold: str, events: str)
         }.items()
     )
     query = f"""
-        WITH {_not_erased(sources, silver, events)},
+        WITH {erased_policies_sql(sources, silver, events)},
         steps AS (SELECT entity, claim_id, {steps} FROM {silver}.claim_events GROUP BY ALL),
         claims AS (
             SELECT *, to_date(decided_at) AS decided_date, to_date(paid_at) AS paid_date,

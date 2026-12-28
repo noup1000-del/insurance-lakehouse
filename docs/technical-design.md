@@ -20,6 +20,8 @@ flowchart LR
     dims --> facts["Gold<br/>facts"]
     facts --> gold["Gold<br/>KPI table,<br/>metric view"]
     silver --> facts
+    silver -->|"change data feed"| statuses["Gold<br/>claim_status_history"]
+    gate -->|"erasure requests"| statuses
     gold -.-> dash["Dashboard"]
     silver --> checks["Daily job<br/>checks + alerts"]
     days --> checks
@@ -53,6 +55,7 @@ One catalog per environment, `insurance_dev` and `insurance_prod`, with the same
 | `silver` | `<entity>_<domain>`, `<entity>_<domain>_history`, `claim_events` ([ADR 0005](adr/0005-silver.md)) | Dev |
 | `silver` | `conversion_failures`: checked and failed values per table, column and day | Dev |
 | `gold` | `dim_date`, `dim_entity`, `dim_product`, `dim_customer`, `dim_policy`, `fact_premium`, `fact_premium_earned`, `fact_claims` ([ADR 0006](adr/0006-gold.md)). No row filters yet: do not grant access | Dev |
+| `gold` | `claim_status_history`: every version of a claim with its status, from the change data feed of silver ([ADR 0003](adr/0003-right-to-erasure.md), section 8) | Dev |
 | `gold` | `kpi_claims_ratio`: sums per entity, product and month; `mv_claims_ratio`: metric view with the ratios | Dev |
 | `gold` | Row filters per entity | Planned |
 

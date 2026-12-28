@@ -1,7 +1,7 @@
 # ADR 0003: Right to erasure
 
 - **Status:** Proposed
-- **Date:** 2026-12-26
+- **Date:** 2026-12-26, section 8 added on 2026-12-28
 
 ## Context
 
@@ -71,8 +71,8 @@ A scheduled job, at most once a day and only when there are open requests:
 1. **Run the pipeline**, so that silver has processed the source's own delete rows. In our test, someone deleted from a snapshot table while still in the source came back in the next run.
 2. **Landing files:** rewrite the files without the person's rows, under the same name. Auto Loader does not read a changed file again by default ([docs](https://docs.databricks.com/aws/en/ingestion/cloud-object-storage/auto-loader/faq)). This comes before bronze, because a full refresh would otherwise load the data again.
 3. **Bronze, quarantine and silver:** `DELETE` the rows of the keys in the log. Databricks supports this on streaming tables and on [AUTO CDC targets](https://docs.databricks.com/aws/en/ldp/cdc-advanced).
-4. **Gold:** refresh. Materialized views process deletions in their sources by themselves.
-5. **Purge:** `REORG TABLE ... APPLY (PURGE)` on each changed table. Deletion vectors are on, so `DELETE` only marks rows as removed.
+4. **Gold:** refresh. Materialized views process deletions in their sources by themselves. `gold.claim_status_history` gets them through its change data feed; the job checks that, and deletes the rows itself if any are left (section 8).
+5. **Purge:** `REORG TABLE ... APPLY (PURGE)` on each changed table, `gold.claim_status_history` included. Deletion vectors are on, so `DELETE` only marks rows as removed.
 6. **Verify**, including the event log (section 7), and record the completion time in the log.
 
 **Before the first request is closed, gold must filter on this log.** It now uses the requests in bronze, because the log is still empty ([ADR 0006](0006-gold.md), section 1).
@@ -85,7 +85,7 @@ Every stream that reads `bronze.raw_events` uses `skipChangeCommits`. This rule 
 
 The option skips whole commits that change or delete existing rows. That is safe for bronze, because the pipeline only appends to it, and all other commits come from this job or from table maintenance.
 
-It is **not** safe for silver tables that AUTO CDC writes to, because there it would also skip normal updates. Gold therefore reads silver through materialized views, not streams.
+It is **not** safe for silver tables that AUTO CDC writes to, because there it would also skip normal updates. Gold therefore reads silver through materialized views, not streams. The one exception reads a change data feed (section 8).
 
 ### 5. Late rows
 
@@ -114,7 +114,7 @@ Deleted rows remain in old files, and in time travel, until VACUUM removes those
 
 - **Retention stays at the default of 7 days.** For streaming tables and materialized views, 7 days is also the minimum that [predictive optimization](https://docs.databricks.com/aws/en/optimizations/predictive-optimization) keeps.
 - **Predictive optimization runs VACUUM.** It is enabled on our bronze schema. Its documentation does not mention `REORG ... PURGE`, so the job does that itself.
-- **An erasure is complete only when VACUUM has run**, so at least 7 days after the purge. The job checks this before it closes the request. `VACUUM` can also be run by hand on these tables, but a shorter period than the retention is refused.
+- **An erasure is complete only when VACUUM has run** on every changed table, so at least 7 days after the purge. That includes the change data files (section 8). The job checks this before it closes the request. `VACUUM` can also be run by hand on these tables, but a shorter period than the retention is refused.
 
 ### 7. The pipeline event log
 
@@ -133,6 +133,28 @@ We cannot count on removing a row from either of them. Databricks warns that a p
 - **A data test searches the event log** for business keys and customer fields after a load.
 - The erasure job does the same search before it closes a request. A hit is handled as an incident. The last resort is to remove and rebuild the pipeline, because bronze can be rebuilt from the landing files. Whether the old event log then disappears with it must be tested first.
 - By default only the pipeline's owner can read the event log. It is not published or shared.
+
+### 8. The change data feed and the claim status table
+
+`gold.claim_status_history` is the only table that reads silver as a stream: through the change data feed of the claims history. It has one row per version of a claim, with the policy ID, so it holds personal data and **an erasure must clean it too**.
+
+| Question | Answer |
+|---|---|
+| How does an erasure reach it? | The job deletes the claims in the silver history. The feed passes each delete on, and the next load removes the rows. If the job left out this load, they would stay |
+| What about a request before the job has run? | New rows of that person are left out, rows that are already there stay. The materialized views of gold leave them out at once, this table does not |
+| Can the filter on erased people stop the delete? | It would, so it lets every delete pass. A unit test and the experiment guard this |
+| Is the data gone after the delete? | **No.** See below |
+
+**The feed is one more place that keeps deleted rows.** AUTO CDC sets `delta.enableChangeDataFeed` on its targets, so Databricks writes the old values of updated and deleted rows to separate change data files. In our test, `table_changes()` still returned an erased claim after the `DELETE`, and also after `REORG ... PURGE`. They [follow the retention of the table](https://docs.databricks.com/aws/en/tables/features/change-data-feed), and only `VACUUM` removes them. So:
+
+- **An erasure counts as complete only after `VACUUM` has run on silver and on this table**, not when queries no longer show the person.
+- This holds for every AUTO CDC target, so also for the silver tables that nobody reads as a feed.
+- **AUTO CDC keeps a marker with the key of a deleted row** in this table too, here the claim ID. The job must check that it is gone before it closes the request.
+- Whoever may read the silver tables can read their feed. Row filters and masks need a check here before they are used: Databricks [refuses some feeds](https://docs.databricks.com/aws/en/delta/delta-change-data-feed) of tables that have them.
+
+**Why AUTO CDC and not an append-only log of changes:** a log would keep the deleted person as a row with the change type `delete`, and a full refresh of silver would add every row again.
+
+**Why a feed at all:** a materialized view on the silver history would give the same table with less to clean, and it stays our default. We use the feed here to have one worked example of it, and because a consumer outside the pipeline would need it.
 
 ## Consequences
 
@@ -153,6 +175,9 @@ Tested in dev on 2026-12-26 with small tables and fictional people ([experiments
 | 2. Do hidden markers keep more than the key? | **Could not be seen, but does not matter:** `DELETE` also removes the hidden marker. That is why late rows need the filter (section 5) |
 | 3. Can VACUUM be run by hand on a pipeline's streaming table? | **Yes**, it is accepted. **Open:** whether the old data is really gone can only be checked after 7 days, from 2027-01-02 |
 | 4. Does overwriting a file in a managed volume leave an old version in storage? | **Accepted as a known limit of Free Edition.** It cannot be seen from the workspace, and the [documentation](https://docs.databricks.com/aws/en/data-governance/unity-catalog/object-storage-lifecycle) only describes dropping a whole volume |
+
+| 5. Does an erasure in silver reach `gold.claim_status_history` by itself? (2026-12-28, [experiments/silver](../../experiments/silver)) | **Yes**, with the next load, also when the person is on the list of requests. A full refresh of the source gave no double rows |
+| 6. Does the change data feed still hold the deleted rows after the purge? (2026-12-28) | **Yes.** That `VACUUM` removes them is what the documentation says; we did not test it yet |
 
 Also confirmed:
 

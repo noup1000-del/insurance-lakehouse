@@ -22,12 +22,12 @@ All 45 objectives of the guide have a row below. Check two weeks before the exam
 | §2 | 12% | 1 | 1 | 2 | 0 | 1 |
 | §3 | 12% | 3 | 0 | 1 | 0 | 0 |
 | §4 | 10% | 4 | 1 | 0 | 0 | 0 |
-| §5 | 15% | 4 | 1 | 1 | 0 | 0 |
+| §5 | 15% | 5 | 1 | 0 | 0 | 0 |
 | §6 | 8% | 0 | 3 | 2 | 0 | 0 |
 | §7 | 5% | 0 | 1 | 1 | 0 | 0 |
 | §8 | 10% | 2 | 1 | 0 | 1 | 0 |
 | §9 | 5% | 1 | 1 | 0 | 0 | 0 |
-| **Total** | 100% | **22** | **10** | **7** | **5** | **1** |
+| **Total** | 100% | **23** | **10** | **6** | **5** | **1** |
 
 ## Order of work
 
@@ -36,7 +36,7 @@ Every open objective that Free Edition can run belongs to one package. We build 
 | Package | Objectives | Count | Waits for |
 |---|---|---|---|
 | 1. Daily job and monitoring | Done | 0 | - |
-| 2. Cost and performance, on dev data | Left: Change Data Feed and the query profile in the UI (§5); Iceberg (§9) | 3 | - |
+| 2. Cost and performance, on dev data | Left: the query profile in the UI (§5); Iceberg (§9) | 2 | - |
 | 3. Governance | All of §6 and §7; the security alert of §4 | 8 | The erasure job waits for the VACUUM check |
 | 4. Prod deploy | §8 CI/CD and Git folders | 1 | The VACUUM check, from 2027-01-02 |
 | 5. Silver and gold extras | §1 test functions; §3 AI functions | 2 | - |
@@ -96,7 +96,7 @@ Every open objective that Free Edition can run belongs to one package. We build 
 | Managed tables, Predictive Optimization, Liquid Clustering | [raw_events.py](../src/bronze/transformations/raw_events.py), [gate.py](../src/quality/transformations/gate.py) → `cluster_by`; [run_exercise.py](../exercises/table-layout/run_exercise.py) → `compare_layouts` | [Results](../exercises/table-layout/README.md#results-2026-12-28) | covered |
 | Deletion vectors, Liquid Clustering, `CLUSTER BY AUTO` | [run_exercise.py](../exercises/table-layout/run_exercise.py) → `LAYOUTS`, `compare_deletes` | [Results](../exercises/table-layout/README.md#results-2026-12-28) | covered |
 | Caching | [run_exercise.py](../exercises/table-layout/run_exercise.py) → `compare_caches` | [Results](../exercises/table-layout/README.md#results-2026-12-28) | covered |
-| Change Data Feed | To do: silver claims to a table of status changes in gold | – | planned |
+| Change Data Feed | [claim_status.py](../src/gold/transformations/claim_status.py) → `create_status_flow` (`readChangeFeed`); deleted rows in the feed: [ADR 0003](adr/0003-right-to-erasure.md), section 8 | [test_claim_status_gold](../tests/data/test_claim_status_gold.py) → `test_status_history_equals_silver` | covered |
 | Query profile | [run_exercise.py](../exercises/table-layout/run_exercise.py) → `metrics` (the same numbers through the API). To do: [look at two profiles](../exercises/table-layout/README.md#do-it-yourself-the-query-profile) in the UI | – | partly |
 | Liquid Clustering or partitioning and ZORDER | [Which layout to choose](../exercises/table-layout/README.md#which-layout-to-choose); [run_exercise.py](../exercises/table-layout/run_exercise.py) → `LAYOUTS` | [Results](../exercises/table-layout/README.md#results-2026-12-28) | covered |
 

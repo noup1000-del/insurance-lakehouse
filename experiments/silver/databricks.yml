@@ -67,11 +67,15 @@ resources:
             include: ../../src/quality/transformations/**
         - glob:
             include: ../../src/silver/transformations/**
+        # Only this table of gold: it must follow an erasure in silver (ADR 0003, section 8)
+        - glob:
+            include: ../../src/gold/transformations/claim_status.py
       configuration:
         insurance.landing_path: /Volumes/${var.catalog}/${resources.schemas.test.name}/${resources.volumes.files.name}
         insurance.bronze_schema: ${resources.schemas.test.name}
         insurance.quarantine_schema: ${resources.schemas.quarantine.name}
         insurance.silver_schema: ${resources.schemas.test.name}
+        insurance.gold_schema: ${resources.schemas.test.name}
         insurance.governance_schema: ${resources.schemas.test.name}
         insurance.secret_scope: ${var.secret_scope}
         insurance.config_path: ${workspace.file_path}/config
