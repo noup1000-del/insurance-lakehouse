@@ -1,0 +1,39 @@
+# Throwaway test for ADR 0009: masks, row filters and grants together with a pipeline.
+#
+# Place in the flow: none. It has its own schema and pipeline, so nothing here can change the lakehouse.
+# run_experiment.py deploys this bundle, runs the tests and destroys it again.
+# The options are explained in ../../databricks.yml and ../../resources/pipelines.yml.
+bundle:
+  name: governance-experiment
+
+variables:
+  catalog:
+    default: insurance_dev
+  schema:
+    default: governance_test
+
+experimental:
+  # Without this, development mode would name the schema dev_<user>_governance_test.
+  skip_name_prefix_for_schema: true
+
+targets:
+  dev:
+    default: true
+    mode: development
+
+resources:
+  schemas:
+    test:
+      name: ${var.schema}
+      catalog_name: ${var.catalog}
+      comment: Throwaway schema for the governance tests of ADR 0009
+  pipelines:
+    governance_test:
+      name: governance_test
+      catalog: ${var.catalog}
+      schema: ${resources.schemas.test.name}
+      serverless: true
+      continuous: false
+      libraries:
+        - file:
+            path: pipeline.py

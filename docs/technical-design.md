@@ -59,7 +59,7 @@ One catalog per environment, `insurance_dev` and `insurance_prod`, with the same
 | `gold` | `dim_date`, `dim_entity`, `dim_product`, `dim_customer`, `dim_policy`, `fact_premium`, `fact_premium_earned`, `fact_claims` ([ADR 0006](adr/0006-gold.md)). No row filters yet: do not grant access | Dev |
 | `gold` | `claim_status_history`: the same versions, without erased people | Dev |
 | `gold` | `kpi_claims_ratio`: sums per entity, product and month; `mv_claims_ratio`: metric view with the ratios | Dev |
-| `gold` | Row filters per entity | Planned |
+| `silver`, `gold` | Column masks on personal data, and row filters per entity ([ADR 0009](adr/0009-access-and-masking.md)) | Tested, not built |
 
 ## Pipeline and jobs
 
