@@ -47,7 +47,7 @@ Streaming vs batch: bronze and silver CDC are streaming tables (triggered), the 
 ## Engineering principles
 - **Metadata-driven**: adding a domain or entity is a config change, not new code. Tables are generated in a loop from config.
 - **Nothing hard-coded**: catalog, schema and volume paths come from bundle variables per target (dev/prod = separate catalogs). No secrets in code; use a secret scope / GitHub secrets.
-- Config files: `config/domains.yml`, `config/quality_rules.yml`, `config/code_mappings.yml`, `config/silver.yml`, `config/gold.yml`, `config/governance.yml` *(planned)*
+- Config files: `config/domains.yml`, `config/quality_rules.yml`, `config/code_mappings.yml`, `config/silver.yml`, `config/gold.yml`, `config/governance.yml`
 - Python: virtual environment, `ruff`, `pytest`, pre-commit hooks, type hints, small pure functions in `src/<layer>/` and `src/common/`, so they can be unit-tested locally.
 - Data tests: one current row per key in SCD2, no overlapping validity dates, no orphan facts, totals reconcile with source.
 - Idempotent reruns and backfills.
@@ -73,10 +73,11 @@ insurance-lakehouse/
 │   ├── bronze/  quality/  silver/  gold/
 │   │   ├── *.py            # helper modules of the layer: importable, unit-tested
 │   │   └── transformations/  # tables and flows, the only files the pipeline loads
+│   ├── governance/         # class and tags of every column (config/governance.yml)
 │   └── explorations/       # queries to run by hand, never part of the pipeline
-├── config/                 # domains, quality rules, code mappings, silver, gold, generator
+├── config/                 # domains, quality rules, code mappings, silver, gold, governance, generator
 ├── generator/              # synthetic source data
-├── scripts/                # run by hand: erasure setup, recheck of the gate, generated SQL
+├── scripts/                # run by hand: access and erasure setup, recheck of the gate, generated SQL
 ├── experiments/            # separate bundles that test one question for an ADR
 ├── exercises/              # exam topics that do not fit the case
 ├── tests/                  # unit and data tests

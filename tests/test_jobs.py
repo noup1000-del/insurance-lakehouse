@@ -12,6 +12,7 @@ import pytest
 import yaml
 
 from common.domains import load_domains
+from gold.check_sizes import last_accepted_sql, size_problems
 from silver.check_entity import days_behind_sql, expected_keys_sql, problems
 from silver.tables import load_silver
 
@@ -42,6 +43,46 @@ def test_only_the_load_is_retried():
     assert TASKS["load"]["max_retries"] == 1
     check = TASKS["check_entities"]["for_each_task"]["task"]
     assert check["max_retries"] == 0 and check["disable_auto_optimization"] is True
+
+
+# Proves that the size check also runs after a failed load, which can leave gold empty, and that it
+# never needs more than the five tasks at a time that Free Edition allows: 3 entities + 2 checks.
+def test_gold_sizes_are_checked_after_every_load():
+    task = TASKS["check_gold"]
+    assert task["run_if"] == "ALL_DONE" and task["max_retries"] == 0
+    after_load = [t for t in JOB["tasks"] if t.get("depends_on") == [{"task_key": "load"}]]
+    each = [t["for_each_task"]["concurrency"] if "for_each_task" in t else 1 for t in after_load]
+    assert sum(each) == 5
+
+
+# Proves which sizes fail: empty, too small and gone. A dimension with only its unknown member also
+# counts as empty. Growth, a small drop, the limit itself and a first run are fine.
+@pytest.mark.parametrize(
+    ("now", "before", "expected"),
+    [
+        ({"f": 100}, {"f": 90}, []),
+        ({"f": 90}, {"f": 100}, []),
+        ({"f": 89}, {"f": 100}, ["f has 89 rows, had 100"]),
+        ({"f": 0}, {"f": 100}, ["f is empty, had 100 rows"]),
+        ({"dim": 1}, {}, ["dim is empty, had None rows"]),
+        ({"f": 5}, {}, []),
+        ({"f": 5}, {"f": 5, "old": 7}, ["old is gone, had 7 rows"]),
+    ],
+)
+def test_size_problems(now, before, expected):
+    assert size_problems(now, before, 10) == expected
+
+
+# Proves that a higher limit accepts a real drop and a removed table, but never an empty table.
+def test_an_empty_table_is_never_accepted():
+    before = {"f": 100, "g": 100, "removed": 100}
+    assert size_problems({"f": 2, "g": 0}, before, 100) == ["g is empty, had 100 rows"]
+
+
+# Proves that a bad run is not the measure for the next one. Otherwise the second run after a lost
+# exemption would compare empty with empty.
+def test_only_accepted_runs_are_compared():
+    assert "WHERE is_accepted" in last_accepted_sql("t")
 
 
 # Proves that the claims ratio is only looked at when the load succeeded and no snapshot is waiting.
