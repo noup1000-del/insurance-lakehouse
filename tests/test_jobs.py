@@ -62,6 +62,24 @@ def test_dbu_alert_leaves_out_free_genie_usage():
     assert "sku_name <> 'GENIE_FREE_USAGE'" in query
 
 
+# Proves that the email of the query alert cannot leak data: the text of a query and an error
+# message can hold a name or an ID. Also that queries without a client name count: `<>` drops them.
+def test_query_alert_sends_counts_only():
+    query = MONITORING["alerts"]["query_health"]["query_text"]
+    for column in ("statement_text", "error_message", "executed_by"):
+        assert column not in query
+    assert "compute.type = 'WAREHOUSE'" in query
+    assert "client_application IS DISTINCT FROM 'Databricks CLI'" in query
+
+
+# Proves that the query check runs after check_dbus, also when that one failed. Next to it, it could
+# be one task too many for Free Edition.
+def test_query_check_follows_the_dbu_check():
+    task = TASKS["check_queries"]
+    assert [d["task_key"] for d in task["depends_on"]] == ["check_dbus"]
+    assert task["run_if"] == "ALL_DONE"
+
+
 # Proves that each kind of feed has its own rule for the keys that silver should have.
 def test_expected_keys_differ_per_feed():
     silver = load_silver(ROOT / "config", SOURCES)

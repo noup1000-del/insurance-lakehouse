@@ -43,6 +43,20 @@ Every open objective that Free Edition can run belongs to one package. We build 
 | 6. Sharing and federation | §2 OpenSharing, federation | 2 | - |
 | 7. Other exercises | §1 libraries, UDFs, Structured Streaming (2); §2 formats; §8 Spark UI | 6 | - |
 
+### To do inside the exercises
+
+Details the guide asks for that a row below does not show yet. They do not change a status. Wrong answers to recognise: [common traps](../exercises/common-traps.md).
+
+| Exercise | To do | Objective | DBUs, estimate |
+|---|---|---|---|
+| `exercises/streaming-state` | Stream joins, deduplication, `transformWithState`, `MERGE` in `foreachBatch` | §1 Structured Streaming | 1 |
+| `exercises/dependencies` | Build a wheel; why a job can keep running old code (`dynamic_version`) | §1 libraries | 0.5 |
+| `exercises/job-triggers` | Task values; file arrival and table update triggers *(check)* | §1 Lakeflow Jobs | 0.5 |
+| `exercises/variant` | `parse_json`, `variant_get`, `try_variant_get` | §3 VARIANT | 0.3 |
+| `exercises/diagnostics` | Join strategies, skew and spill with `EXPLAIN` and the query profile | §5 query profile, §8 | 0.7 |
+| `exercises/change-feed` | Automatic change data feed *(check: needs runtime 19)* | §5 Change Data Feed | 1 |
+| [Study notes](../exercises/study-notes.md) | Pipeline unit tests (Beta); Kafka options; query or catalog federation; packaged clean rooms | §1 tests, §2 | 0 |
+
 ## §1 Developing code with Python and SQL (23%)
 
 | Objective | Implemented in | Proven by | Status |
@@ -83,17 +97,17 @@ Every open objective that Free Edition can run belongs to one package. We build 
 
 | Objective | Implemented in | Proven by | Status |
 |---|---|---|---|
-| System tables: billing, compute, access, lakeflow | [monitoring.sql](../src/explorations/monitoring.sql) → queries 1, 2, 3, 5, 6 and 7. Not on Free Edition: `billing.list_prices`, `access.table_lineage`; `compute.clusters` is empty | – | covered |
+| System tables: billing, compute, access, lakeflow | [monitoring.sql](../src/explorations/monitoring.sql) → queries 1 to 3 and 5 to 9. Not on Free Edition: `billing.list_prices`, `access.table_lineage`; `compute.clusters` is empty | – | covered |
 | REST API, CLI and SDK for monitoring | [report_runs.py](../scripts/report_runs.py) → `job_runs`, `pipeline_updates` | [test_jobs](../tests/test_jobs.py) → `test_report_names_failed_tasks` *(unit)* | covered |
 | Pipeline event log | [monitoring.sql](../src/explorations/monitoring.sql) → query 4; [debug_pipeline.sql](../src/explorations/debug_pipeline.sql) → queries 1 and 2 | [test_quality_gate](../tests/data/test_quality_gate.py) → `test_event_log_has_no_personal_data` | covered |
-| Alerts: data quality, business metrics, cost, queries, security, job branching | [monitoring.yml](../resources/monitoring.yml) → `waiting_snapshots`, `claims_ratio`, `daily_dbus`. To do: a security alert. Study: query health, quality of AI agents | [test_jobs](../tests/test_jobs.py) → `test_claims_ratio_waits_for_complete_data` *(unit)* | partly |
+| Alerts: data quality, business metrics, cost, queries, security, job branching | [monitoring.yml](../resources/monitoring.yml) → `waiting_snapshots`, `claims_ratio`, `daily_dbus`, `query_health`. To do: a security alert. Study: quality of AI agents | [test_jobs](../tests/test_jobs.py) → `test_claims_ratio_waits_for_complete_data`, `test_query_alert_sends_counts_only` *(unit)* | partly |
 | Jobs UI and Jobs API | [jobs-ui.md](../exercises/jobs-ui.md); [report_runs.py](../scripts/report_runs.py) → `job_runs` | Exercise done 2026-12-28 | covered |
 
 ## §5 Cost and performance optimization (15%)
 
 | Objective | Implemented in | Proven by | Status |
 |---|---|---|---|
-| Managed tables, Predictive Optimization, Liquid Clustering | [raw_events.py](../src/bronze/transformations/raw_events.py), [gate.py](../src/quality/transformations/gate.py) → `cluster_by`; [run_exercise.py](../exercises/table-layout/run_exercise.py) → `compare_layouts` | [Results](../exercises/table-layout/README.md#results-2026-12-28) | covered |
+| Managed tables, Predictive Optimization, Liquid Clustering | [raw_events.py](../src/bronze/transformations/raw_events.py), [gate.py](../src/quality/transformations/gate.py) → `cluster_by`; [run_exercise.py](../exercises/table-layout/run_exercise.py) → `compare_layouts`; [monitoring.sql](../src/explorations/monitoring.sql) → query 8 | [Results](../exercises/table-layout/README.md#results-2026-12-28) | covered |
 | Deletion vectors, Liquid Clustering, `CLUSTER BY AUTO` | [run_exercise.py](../exercises/table-layout/run_exercise.py) → `LAYOUTS`, `compare_deletes` | [Results](../exercises/table-layout/README.md#results-2026-12-28) | covered |
 | Caching | [run_exercise.py](../exercises/table-layout/run_exercise.py) → `compare_caches` | [Results](../exercises/table-layout/README.md#results-2026-12-28) | covered |
 | Change Data Feed | [claim_status.py](../src/silver/transformations/claim_status.py) → `create_status_flow` (`readChangeFeed`); deleted rows in the feed: [ADR 0003](adr/0003-right-to-erasure.md), section 8 | [test_claim_status_gold](../tests/data/test_claim_status_gold.py) → `test_feed_equals_the_claims_history` | covered |

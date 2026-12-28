@@ -4,7 +4,7 @@
 #
 #   load --+--> check_entities (For Each: life, syariah, general)
 #          +--> check_waiting_snapshots --> all_days_loaded? --yes--> check_claims_ratio
-#   check_dbus (needs no load)
+#   check_dbus --> check_queries (need no load)
 #
 # Steps:
 # 1. `load` runs one update of the pipeline.
@@ -13,6 +13,7 @@
 # 4. `all_days_loaded` reads the result of that alert. Only without a waiting day, ...
 # 5. ... `check_claims_ratio` compares the claims ratio with the limit of the business.
 # 6. `check_dbus` compares the compute use of yesterday with a limit.
+# 7. `check_queries` does the same for slow and failed queries on the SQL warehouse.
 #
 # Gotcha: an alert task succeeds, also when its alert is triggered. It only fails when the query fails.
 # So an alert never fails the load, and a task that must react to it reads `alert_state`.
@@ -137,6 +138,19 @@ resources:
             warehouse_id: ${var.warehouse_id}
             subscribers:
               - user_name: ${workspace.current_user.userName}
+
+        # Right after check_dbus, so it uses the warehouse while that is on anyway, and never adds a task
+        # to the five that Free Edition runs at the same time.
+        - task_key: check_queries
+          depends_on:
+            - task_key: check_dbus
+          # The two have nothing to do with each other: also check when check_dbus could not run.
+          run_if: ALL_DONE
+          alert_task:
+            alert_id: ${resources.alerts.query_health.id}
+            warehouse_id: ${var.warehouse_id}
+            subscribers:
+              - user_name: ${workspace.current_user.userName}
       environments:
         - environment_key: default
           spec:
@@ -241,6 +255,49 @@ resources:
         Yesterday the workspace used more DBUs than the limit: {{QUERY_RESULT_TABLE}}
         Query 1 in src/explorations/monitoring.sql shows which job or pipeline used them.
         The limit is daily_dbu_limit in databricks.yml.
+      schedule:
+        pause_status: PAUSED
+        quartz_cron_schedule: "0 0 7 * * ?"
+        timezone_id: Asia/Jakarta
+
+    # The health of the queries that people, dashboards and this job run on the SQL warehouse.
+    query_health:
+      display_name: "Insurance lakehouse (${bundle.target}): slow or failed queries"
+      warehouse_id: ${var.warehouse_id}
+      # Counts only. The text of a query and its error message can contain personal data, and this result
+      # is sent by email. Query 9 in src/explorations/monitoring.sql shows which queries they were.
+      # - compute.type: the table also has the statements of pipelines and notebooks on serverless
+      #   compute. Those are left out: a load of minutes is normal there, and a failed load already fails
+      #   the job.
+      # - The CLI is left out: it is used for tests, where errors are normal. Gotcha: this field can be
+      #   empty, and `<> 'Databricks CLI'` would silently drop those rows. IS DISTINCT FROM keeps them.
+      # - total_duration_ms includes waiting for the warehouse to start, because the user waits for it too.
+      # - A canceled query is not a failure: someone closed a dashboard, for example.
+      # Records arrive within about an hour, so yesterday (a day in UTC) is complete.
+      # Exam §4: system tables (query history), alerts on query health.
+      query_text: |
+        WITH yesterday AS (
+          SELECT
+            count_if(execution_status = 'FAILED') AS failed,
+            count_if(total_duration_ms > ${var.slow_query_seconds} * 1000) AS slow,
+            coalesce(round(max(total_duration_ms) / 1000, 1), 0) AS slowest_seconds
+          FROM system.query.history
+          WHERE compute.type = 'WAREHOUSE'
+            AND client_application IS DISTINCT FROM 'Databricks CLI'
+            AND start_time >= current_date() - INTERVAL 1 DAY AND start_time < current_date())
+        SELECT *, cast(slow > 0 OR failed > ${var.failed_query_limit} AS INT) AS above_limit
+        FROM yesterday
+      evaluation:
+        source: {name: above_limit}
+        comparison_operator: GREATER_THAN
+        threshold:
+          value: {double_value: 0}
+        empty_result_state: ERROR
+      custom_summary: "{{ALERT_NAME}}"
+      custom_description: |
+        Yesterday, queries on the SQL warehouse were slow or failed too often: {{QUERY_RESULT_TABLE}}
+        Query 9 in src/explorations/monitoring.sql shows which ones. Open them in the query history.
+        The limits are slow_query_seconds and failed_query_limit in databricks.yml.
       schedule:
         pause_status: PAUSED
         quartz_cron_schedule: "0 0 7 * * ?"
