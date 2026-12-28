@@ -219,6 +219,8 @@ resources:
       warehouse_id: ${var.warehouse_id}
       # The whole workspace and not only this job, because the daily quota is shared. Other rows count
       # storage or network traffic in another unit, so only DBU may be added up.
+      # Free Genie usage is left out: it counts tokens and not compute, and on 2026-12-27 it was more than
+      # a third of the total. Query 1 in src/explorations/monitoring.sql shows it on its own line.
       # Gotcha: the table is some hours behind. That is why this looks at yesterday, a day in UTC.
       # Exam §4: system tables (billing), alerts on usage.
       query_text: |
@@ -227,6 +229,7 @@ resources:
           cast(coalesce(sum(usage_quantity), 0) > ${var.daily_dbu_limit} AS INT) AS above_limit
         FROM system.billing.usage
         WHERE usage_unit = 'DBU' AND usage_date = current_date() - INTERVAL 1 DAY
+          AND sku_name <> 'GENIE_FREE_USAGE'
       evaluation:
         source: {name: above_limit}
         comparison_operator: GREATER_THAN

@@ -22,12 +22,12 @@ All 45 objectives of the guide have a row below. Check two weeks before the exam
 | §2 | 12% | 1 | 1 | 2 | 0 | 1 |
 | §3 | 12% | 3 | 0 | 1 | 0 | 0 |
 | §4 | 10% | 4 | 1 | 0 | 0 | 0 |
-| §5 | 15% | 0 | 1 | 3 | 2 | 0 |
+| §5 | 15% | 4 | 1 | 1 | 0 | 0 |
 | §6 | 8% | 0 | 3 | 2 | 0 | 0 |
 | §7 | 5% | 0 | 1 | 1 | 0 | 0 |
 | §8 | 10% | 2 | 1 | 0 | 1 | 0 |
-| §9 | 5% | 1 | 0 | 1 | 0 | 0 |
-| **Total** | 100% | **18** | **9** | **10** | **7** | **1** |
+| §9 | 5% | 1 | 1 | 0 | 0 | 0 |
+| **Total** | 100% | **22** | **10** | **7** | **5** | **1** |
 
 ## Order of work
 
@@ -36,7 +36,7 @@ Every open objective that Free Edition can run belongs to one package. We build 
 | Package | Objectives | Count | Waits for |
 |---|---|---|---|
 | 1. Daily job and monitoring | Done | 0 | - |
-| 2. Cost and performance, on dev data | All of §5, of which caching and partitioning are exercises; §9 table layout | 7 | - |
+| 2. Cost and performance, on dev data | Left: Change Data Feed and the query profile in the UI (§5); Iceberg (§9) | 3 | - |
 | 3. Governance | All of §6 and §7; the security alert of §4 | 8 | The erasure job waits for the VACUUM check |
 | 4. Prod deploy | §8 CI/CD and Git folders | 1 | The VACUUM check, from 2027-01-02 |
 | 5. Silver and gold extras | §1 test functions; §3 AI functions | 2 | - |
@@ -83,7 +83,7 @@ Every open objective that Free Edition can run belongs to one package. We build 
 
 | Objective | Implemented in | Proven by | Status |
 |---|---|---|---|
-| System tables: billing, compute, access, lakeflow | [monitoring.sql](../src/explorations/monitoring.sql) → queries 1, 2, 3 and 5. Not on Free Edition: `billing.list_prices`, `access.table_lineage`; `compute.clusters` is empty | – | covered |
+| System tables: billing, compute, access, lakeflow | [monitoring.sql](../src/explorations/monitoring.sql) → queries 1, 2, 3, 5, 6 and 7. Not on Free Edition: `billing.list_prices`, `access.table_lineage`; `compute.clusters` is empty | – | covered |
 | REST API, CLI and SDK for monitoring | [report_runs.py](../scripts/report_runs.py) → `job_runs`, `pipeline_updates` | [test_jobs](../tests/test_jobs.py) → `test_report_names_failed_tasks` *(unit)* | covered |
 | Pipeline event log | [monitoring.sql](../src/explorations/monitoring.sql) → query 4; [debug_pipeline.sql](../src/explorations/debug_pipeline.sql) → queries 1 and 2 | [test_quality_gate](../tests/data/test_quality_gate.py) → `test_event_log_has_no_personal_data` | covered |
 | Alerts: data quality, business metrics, cost, queries, security, job branching | [monitoring.yml](../resources/monitoring.yml) → `waiting_snapshots`, `claims_ratio`, `daily_dbus`. To do: a security alert. Study: query health, quality of AI agents | [test_jobs](../tests/test_jobs.py) → `test_claims_ratio_waits_for_complete_data` *(unit)* | partly |
@@ -93,12 +93,12 @@ Every open objective that Free Edition can run belongs to one package. We build 
 
 | Objective | Implemented in | Proven by | Status |
 |---|---|---|---|
-| Managed tables, Predictive Optimization, Liquid Clustering | [raw_events.py](../src/bronze/transformations/raw_events.py), [gate.py](../src/quality/transformations/gate.py) → `cluster_by`. Predictive Optimization is on. To do: measure the effect | – | partly |
-| Deletion vectors, Liquid Clustering, `CLUSTER BY AUTO` | To do: `exercises/table-layout`. Deletion vectors are on, by default | – | planned |
-| Caching | To do: `exercises/table-layout` | – | exercise |
+| Managed tables, Predictive Optimization, Liquid Clustering | [raw_events.py](../src/bronze/transformations/raw_events.py), [gate.py](../src/quality/transformations/gate.py) → `cluster_by`; [run_exercise.py](../exercises/table-layout/run_exercise.py) → `compare_layouts` | [Results](../exercises/table-layout/README.md#results-2026-12-28) | covered |
+| Deletion vectors, Liquid Clustering, `CLUSTER BY AUTO` | [run_exercise.py](../exercises/table-layout/run_exercise.py) → `LAYOUTS`, `compare_deletes` | [Results](../exercises/table-layout/README.md#results-2026-12-28) | covered |
+| Caching | [run_exercise.py](../exercises/table-layout/run_exercise.py) → `compare_caches` | [Results](../exercises/table-layout/README.md#results-2026-12-28) | covered |
 | Change Data Feed | To do: silver claims to a table of status changes in gold | – | planned |
-| Query profile | To do: one query before and after clustering | – | planned |
-| Liquid Clustering or partitioning and ZORDER | To do: `exercises/table-layout` | – | exercise |
+| Query profile | [run_exercise.py](../exercises/table-layout/run_exercise.py) → `metrics` (the same numbers through the API). To do: [look at two profiles](../exercises/table-layout/README.md#do-it-yourself-the-query-profile) in the UI | – | partly |
+| Liquid Clustering or partitioning and ZORDER | [Which layout to choose](../exercises/table-layout/README.md#which-layout-to-choose); [run_exercise.py](../exercises/table-layout/run_exercise.py) → `LAYOUTS` | [Results](../exercises/table-layout/README.md#results-2026-12-28) | covered |
 
 ## §6 Data security and compliance (8%)
 
@@ -130,5 +130,5 @@ Every open objective that Free Edition can run belongs to one package. We build 
 
 | Objective | Implemented in | Proven by | Status |
 |---|---|---|---|
-| Table layout, clustering, compaction, for Delta and Iceberg | To do: `exercises/table-layout`, file sizes before and after | – | planned |
+| Table layout, clustering, compaction, for Delta and Iceberg | [run_exercise.py](../exercises/table-layout/run_exercise.py) → `build`, `compare_layouts` (Delta). To do: Iceberg | [Results](../exercises/table-layout/README.md#results-2026-12-28) | partly |
 | Dimensional model, materialized views, metric views | [dimensions.py](../src/gold/transformations/dimensions.py) → `create_dimension`; [facts.py](../src/gold/transformations/facts.py) → `create_fact`; [kpis.py](../src/gold/transformations/kpis.py) → `claims_ratio_sums`; [mv_claims_ratio.yml](../src/gold/metric_views/mv_claims_ratio.yml) | [test_gold_facts](../tests/data/test_gold_facts.py) → `test_foreign_keys_exist`; [test_gold_dimensions](../tests/data/test_gold_dimensions.py) → `test_periods_do_not_overlap`; [test_kpis_gold](../tests/data/test_kpis_gold.py) → `test_metric_view_equals_kpi_table` | covered |

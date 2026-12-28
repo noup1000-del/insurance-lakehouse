@@ -65,7 +65,7 @@ variables:
   daily_dbu_limit:
     description: Send an email when the workspace used more DBUs than this on the day before
     # Our choice. A normal day is about 2, a day of building and testing in dev 30 to 96. What those
-    # days consist of, and why free Genie usage is in the count: ADR 0008, "What a day costs".
+    # days consist of: ADR 0008, "What a day costs". Free Genie usage does not count.
     default: "50"
 
 experimental:

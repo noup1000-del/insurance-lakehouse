@@ -36,9 +36,8 @@ All planned objectives, and the order in which we build them, are in the [exam c
 
 ## Cost
 
-Proposed in [ADR 0008](adr/0008-daily-job.md#what-a-day-costs), not decided:
+Not decided:
 
-- **Leave free Genie usage out of the DBU alert.**
 - **Let `check_dbus` wait for `load`:** it now starts the warehouse at the beginning of the run, which then runs idle during the load.
 
 ## Known and accepted

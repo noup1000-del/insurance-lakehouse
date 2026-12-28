@@ -55,6 +55,13 @@ def test_claims_ratio_waits_for_complete_data():
     assert before == {"load": None, "all_days_loaded": "true"}
 
 
+# Proves that the DBU alert measures compute. With the free Genie tokens in it, a day of asking
+# Genie questions would look like an expensive load (ADR 0008).
+def test_dbu_alert_leaves_out_free_genie_usage():
+    query = MONITORING["alerts"]["daily_dbus"]["query_text"]
+    assert "sku_name <> 'GENIE_FREE_USAGE'" in query
+
+
 # Proves that each kind of feed has its own rule for the keys that silver should have.
 def test_expected_keys_differ_per_feed():
     silver = load_silver(ROOT / "config", SOURCES)

@@ -29,7 +29,7 @@ It is defined in [monitoring.yml](../../resources/monitoring.yml).
 | An entity is behind the others | Fails | A delivery is missing. The gate cannot see that: it only checks rows that arrived |
 | A snapshot day waits | Email | Silver waits as designed ([ADR 0004](0004-quarantine-and-snapshots.md)) |
 | Claims ratio above `claims_ratio_limit` (100%) | Email | A signal for the business. The load is fine |
-| More DBUs yesterday than `daily_dbu_limit` (50) | Email | A signal about cost |
+| More DBUs yesterday than `daily_dbu_limit` (50), without free Genie usage | Email | A signal about cost |
 
 - **The claims ratio alert is not the 20–100% check** in the data tests. That one only tests whether the *generated* data is plausible. This one is for real use, where a bad month above 100% is possible and worth an email.
 - **It is left out while a snapshot day waits.** Life would then miss days that the others have, and the ratio could be wrong. The If/Else task reads the state of the first alert for this.
@@ -73,8 +73,9 @@ The DBU alert fired on 2026-12-28, for 95.9 DBUs on 2026-12-27. Measured with qu
 - **A normal day is an estimate:** no day had only the job. It is one run in standard mode without new files, plus about 17 minutes of warehouse. New files add to it: a full refresh of everything took 1.1 DBUs.
 - **The warehouse is the largest part of a normal day.** It uses 4 DBUs per hour while it is on, also when idle, and stops after 10 minutes without a query.
 - **Genie Code is not compute.** Databricks [does not bill it](https://docs.databricks.com/aws/en/genie/monitor-cost) up to 150 DBUs per user per month. The docs do not say whether it counts for the quota of Free Edition.
+- **Most of the warehouse time is waiting.** On 2026-12-27 it was on for 323 minutes, and a query ran in 91 of them (query 7).
 
-**Proposal, not decided:** keep the limit at 50, and leave `GENIE_FREE_USAGE` out of the alert. 2026-12-27 would still fire, with 60.4. The next highest day, 2026-12-26, would be 26.9. A higher limit would only hide compute. The limit guards the shared quota: a daily job that becomes ten times as expensive stays below it.
+**Decision (2026-12-28):** keep the limit at 50, and leave `GENIE_FREE_USAGE` out of the alert. Query 1 shows it on its own line. 2026-12-27 would still fire, with 60.4. The next highest day, 2026-12-26, would be 26.9. A higher limit would only hide compute. The limit guards the shared quota: a daily job that becomes ten times as expensive stays below it. Query 6 shows the cost per load.
 
 ## Proof
 
