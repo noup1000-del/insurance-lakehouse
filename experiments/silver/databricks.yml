@@ -67,7 +67,7 @@ resources:
             include: ../../src/quality/transformations/**
         - glob:
             include: ../../src/silver/transformations/**
-        # Only this table of gold: it must follow an erasure in silver (ADR 0003, section 8)
+        # Only this table of gold: it must leave out erased people (ADR 0003, section 8)
         - glob:
             include: ../../src/gold/transformations/claim_status.py
       configuration:

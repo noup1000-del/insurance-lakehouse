@@ -35,10 +35,11 @@ What must happen, and why:
 - Late claim events for the same policies behave like the claims, in the shared table: that of an
   erased policy stays out, those of the control and of the same policy ID in another entity come in.
 - Life waits at day 4 and does not jump to day 5, while General continues.
-- gold.claim_status_history equals the claims history of silver after every load, without the people
-  who have an erasure request. It reads a change data feed, so a delete in silver must arrive there
-  by itself (step 3), also when the person is on the list of requests (step 5). And a full refresh
-  of its source must not give rows twice (step 6). ADR 0003, section 8.
+- silver.claim_status_versions equals the claims history after every load. It reads a change data
+  feed, so a delete in the history must arrive there by itself (steps 3 and 5), and a full refresh
+  of its source must not give rows twice (step 6).
+- gold.claim_status_history has the same rows without the people who have an erasure request, also
+  when that request comes after their claims were loaded (step 4). ADR 0003, section 8.
 
 Run it only on a fresh deployment, because the pipeline remembers what it has loaded.
 
@@ -256,7 +257,9 @@ def check_chain(what: str, entity: str, expected: dict[int, tuple[int, int, int]
 
 
 def check_status(what: str, left_out: list[int]) -> None:
-    """gold.claim_status_history must equal the claims history, without some claims of General."""
+    """silver.claim_status_versions must equal the claims history. Gold must have the same rows,
+    but without some claims of General.
+    """
     silver = " UNION ALL ".join(
         f"""SELECT '{entity}' AS entity, claim_id, policy_id, status,
             CAST(__START_AT AS TIMESTAMP) AS status_from, CAST(__END_AT AS TIMESTAMP) AS status_to
@@ -264,20 +267,21 @@ def check_status(what: str, left_out: list[int]) -> None:
         for entity in ("life", "syariah", "general")
     )
     ids = ", ".join(f"'{key('claims', n)}'" for n in left_out) or "''"
-    expected = f"SELECT * FROM ({silver}) WHERE NOT (entity = 'general' AND claim_id IN ({ids}))"
-    found = f"SELECT * FROM {S}.claim_status_history"
-    # EXCEPT ALL and not EXCEPT: that one removes duplicates first, and would hide a double row.
-    check(
-        f"status history: {what}",
-        f"""SELECT (SELECT count(*) FROM ({expected} EXCEPT ALL {found})) AS missing,
-            (SELECT count(*) FROM ({found} EXCEPT ALL {expected})) AS extra,
-            (SELECT count(*) > 0 FROM {S}.claim_status_history) AS has_rows""",
-        [(0, 0, True)],
-    )
+    kept = f"SELECT * FROM ({silver}) WHERE NOT (entity = 'general' AND claim_id IN ({ids}))"
+    for table, expected in (("claim_status_versions", silver), ("claim_status_history", kept)):
+        found = f"SELECT * FROM {S}.{table}"
+        # EXCEPT ALL and not EXCEPT: that one removes duplicates first, and would hide a double row.
+        check(
+            f"{table}: {what}",
+            f"""SELECT (SELECT count(*) FROM (({expected}) EXCEPT ALL {found})) AS missing,
+                (SELECT count(*) FROM ({found} EXCEPT ALL ({expected}))) AS extra,
+                (SELECT count(*) > 0 FROM {S}.{table}) AS has_rows""",
+            [(0, 0, True)],
+        )
 
 
-def statuses(entity: str, number: int) -> str:
-    return f"""SELECT status, status_to IS NULL AS now FROM {S}.claim_status_history
+def statuses(entity: str, number: int, table: str = "claim_status_history") -> str:
+    return f"""SELECT status, status_to IS NULL AS now FROM {S}.{table}
         WHERE entity = '{entity}' AND claim_id = '{key("claims", number)}' ORDER BY status_from"""
 
 
@@ -421,7 +425,12 @@ def main() -> None:
     print("Step 4: the rest of day 4")
     # The same day under another name: Auto Loader reads each path only once.
     deliver_and_load([life_file("customers", 4, remaining[1::2], "_rest"), request_file(1)])
-    check("status history: a later request does not clean", statuses("general", 10), three)
+    # The claims of General 1 were loaded before the request. Gold drops them, silver waits for the
+    # erasure job.
+    check("status history: a later request cleans gold", statuses("general", 10), [])
+    in_silver = statuses("general", 10, "claim_status_versions")
+    check("status versions: silver still has them", in_silver, three)
+    check_status("only General 1 and 8 are left out", [1, 8, 10])
     check(
         "test 4: Life loaded day 4 and then day 5",
         f"""SELECT customer_id, city, __START_AT::string, __END_AT::string
@@ -442,13 +451,14 @@ def main() -> None:
     ids = f"'{key('claims', 1)}', '{key('claims', 10)}'"
     spark.sql(f"DELETE FROM {S}.general_claims_history WHERE claim_id IN ({ids})")
     deliver_and_load([])
-    # Customer 1 has a request and policy 1 still exists, so the filter knows this person.
-    check("status history: the filter lets the delete through", statuses("general", 10), [])
+    check("status versions: the delete arrives through the feed", in_silver, [])
     check_status("equals silver", [8])
 
     print("Step 6: fully refresh the claims history of General")
     target = f"{S}.general_claims_history"
-    deliver_and_load([], "--full-refresh", target, "--refresh", f"{S}.claim_status_history")
+    # The flag is repeated per table: the CLI refuses a list with commas.
+    refresh = [f"--refresh={S}.{t}" for t in ("claim_status_versions", "claim_status_history")]
+    deliver_and_load([], f"--full-refresh={target}", *refresh)
     # The claims 1 and 10 are back in silver, because bronze still had them.
     check_status("no row twice, and the person with a request stays out", [1, 8, 10])
     print("All checks passed.")

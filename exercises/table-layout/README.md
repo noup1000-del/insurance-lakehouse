@@ -72,6 +72,8 @@ The estimate assumed that steps run one by one, with pauses. **The waiting costs
 
 ## Do it yourself: the query profile
 
+Done on 2026-12-28.
+
 The queries stay in the history after the tables are gone.
 
 1. Open **Query History**, and filter on your own queries of the time you ran the script.
