@@ -12,6 +12,7 @@ import yaml
 
 from common.domains import load_domains
 from governance.classification import (
+    MASKED,
     Column,
     load_governance,
     parse_governance,
@@ -19,6 +20,7 @@ from governance.classification import (
     tag_statements,
     wanted_tags,
 )
+from governance.policies import function_statements, policies
 from silver.tables import load_silver
 
 ROOT = Path(__file__).parent.parent
@@ -82,11 +84,19 @@ def test_a_named_table_overrules_the_pattern():
         assert classes["silver", f"general_policies{suffix}", "vehicle_plate"] == "pii"
 
 
-# Proves that gold has nothing that needs a mask. Readers of gold get no masks, only a row filter.
-def test_gold_is_public_only():
-    assert {kind for (layer, *_), kind in GOVERNANCE.classes.items() if layer == "gold"} == {
-        "public"
-    }
+# Proves that gold has nothing that needs a mask, because it has no masks. Only a row filter.
+def test_gold_has_no_class_that_needs_a_mask():
+    gold = {kind for (layer, *_), kind in GOVERNANCE.classes.items() if layer == "gold"}
+    assert gold == {"indirect", "public"}
+
+
+# Proves that the same column has the same class everywhere, so an ID cannot be personal data in one
+# table and public in the next. The loss code is the exception: it depends on the entity.
+def test_a_column_has_one_class():
+    kinds = {}
+    for (_, _, column), kind in GOVERNANCE.classes.items():
+        kinds.setdefault(column, set()).add(kind)
+    assert {column for column, found in kinds.items() if len(found) > 1} == {"loss_code"}
 
 
 # Proves that mistakes in the file are not read as something else: a misspelled class, and a column
@@ -117,7 +127,8 @@ def test_wanted_tags():
     wanted = wanted_tags(GOVERNANCE, COLUMNS)
     assert wanted["silver", "life_customers_history", "email", "data_class"] == "pii"
     assert wanted["gold", "fact_claims", "entity", "row_scope"] == "entity"
-    assert ("silver", "life_customers", "city", "data_class") not in wanted
+    assert wanted["silver", "life_customers", "city", "data_class"] == "indirect"
+    assert ("silver", "life_customers", "status", "data_class") not in wanted
     assert not [tag for tag in wanted if tag[1] == "mv_claims_ratio"]
     assert all(value in GOVERNANCE.tags[name] for (*_, name), value in wanted.items())
 
@@ -136,3 +147,37 @@ def test_grants_are_minimal_and_complete():
     assert (
         principals["gold"] == {prefix + name for name in GOVERNANCE.groups} - principals["silver"]
     )
+
+
+POLICIES = policies("c.governance", "c.silver", "c.gold", "runner")
+
+
+# Proves that every class that needs a mask has exactly one, and indirect has none. Two masks on
+# one column would make the query of a reader fail; no mask would show the value.
+def test_every_masked_class_has_one_mask():
+    masks = [text for text in POLICIES.values() if "COLUMN MASK" in text]
+    for kind in GOVERNANCE.tags["data_class"]:
+        found = [text for text in masks if f"'data_class', '{kind}')" in text]
+        assert len(found) == (1 if kind in MASKED else 0), kind
+
+
+# Proves the most important rule of ADR 0009: whoever runs the pipeline is exempt from every policy.
+# And that all others are not, also a user that nobody thought of.
+def test_every_policy_exempts_only_the_pipeline():
+    for text in POLICIES.values():
+        assert "TO `account users` EXCEPT `runner` FOR TABLES" in text
+
+
+# Proves that both schemas have one row filter. A second one on the same table would be refused.
+def test_one_row_filter_per_schema():
+    filters = [schema for (schema, _), text in POLICIES.items() if "ROW FILTER" in text]
+    assert sorted(filters) == ["c.gold", "c.silver"]
+
+
+# Proves that the row filter asks for the same group names as the grants use, and that the entities
+# without a mask come from the config.
+def test_functions_use_the_config():
+    text = " ".join(function_statements("c.g", "pre", GOVERNANCE.not_sensitive_for))
+    assert "is_account_group_member('pre_all_entities')" in text
+    assert "concat('pre_', entity)" in text and "entity IN ('general')" in text
+    assert {"all_entities", *{s.entity for s in SOURCES}} <= set(GOVERNANCE.groups)

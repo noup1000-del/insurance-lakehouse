@@ -11,6 +11,8 @@ variables:
     default: insurance_dev
   schema:
     default: governance_test
+  functions_schema:
+    default: governance_test_functions   # like the real schema governance: the reader has no rights on it
 
 experimental:
   # Without this, development mode would name the schema dev_<user>_governance_test.
@@ -27,6 +29,10 @@ resources:
       name: ${var.schema}
       catalog_name: ${var.catalog}
       comment: Throwaway schema for the governance tests of ADR 0009
+    functions:
+      name: ${var.functions_schema}
+      catalog_name: ${var.catalog}
+      comment: Throwaway schema for the functions of the test policies (ADR 0009)
   pipelines:
     governance_test:
       name: governance_test

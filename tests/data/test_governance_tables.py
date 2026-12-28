@@ -1,4 +1,4 @@
-"""The real columns, tags, grants and groups must equal config/governance.yml (ADR 0009).
+"""The real columns, tags, grants and policies must equal config/governance.yml (ADR 0009).
 
 Place in the flow: checks silver and gold after the jobs load_and_check and deploy_views. They only
 read.
@@ -6,7 +6,10 @@ read.
 Deny by default: the columns come from Databricks and not from our config, so a column that someone
 adds in any way is found.
 
-Exam §6: PII, least privilege. Exam §7: governed tags, inherited privileges.
+They run as the owner, who is exempt. What a reader sees is tested with a second identity, in
+experiments/governance.
+
+Exam §6: PII, least privilege, ABAC. Exam §7: governed tags, inherited privileges.
 """
 
 import json
@@ -17,6 +20,7 @@ import pytest
 
 from common.domains import load_domains
 from governance import classification as c
+from governance.policies import policies
 
 pytestmark = pytest.mark.data
 CONFIG = Path(__file__).parents[2] / "config"
@@ -100,24 +104,51 @@ def test_only_our_groups_have_rights(spark, bundle_vars, schemas, our_groups):
     assert {(g, o, p.replace("_", " ")) for g, o, p in others} == expected
 
 
-# Proves that nobody can see unmasked data by being added to a group too early: as long as a layer
-# has no policy, its groups have no members.
-def test_no_members_without_policies(bundle_vars, schemas, our_groups):
-    policies = {
-        layer: databricks(
-            "policies", "list-policies", "SCHEMA", f"{bundle_vars['catalog']}.{schema}"
-        )
-        for layer, schema in schemas.items()
+# Proves that the masks and row filters on silver and gold are exactly those of policies.py: none
+# missing, none left behind, the right function and tags, and nobody exempt but the pipeline.
+def test_policies_equal_the_code(bundle_vars, schemas):
+    catalog, identity = bundle_vars["catalog"], bundle_vars["pipeline_identity"]
+    silver, gold, functions = (
+        f"{catalog}.{schema}" for schema in (*schemas.values(), bundle_vars["governance_schema"])
+    )
+    expected = policies(functions, silver, gold, identity)
+    live = {
+        (schema, policy["name"]): policy
+        for schema in (silver, gold)
+        for policy in databricks("policies", "list-policies", "SCHEMA", schema)
     }
-    if all(policies.values()):
-        pytest.skip("silver and gold have policies")
-    path = "/api/2.0/account/scim/v2/Groups"
-    groups = {
-        group["displayName"]: group["id"]
-        for group in databricks("api", "get", f"{path}?count=1000").get("Resources", [])
-    }
-    assert our_groups <= set(groups)
-    members = {
-        g: databricks("api", "get", f"{path}/{groups[g]}").get("members") for g in our_groups
-    }
-    assert not [group for group, found in members.items() if found]
+    assert set(live) == set(expected)
+    for key, policy in live.items():
+        rule = policy.get("column_mask") or policy["row_filter"]
+        assert f" {rule['function_name']} " in expected[key], key
+        conditions = [column["condition"] for column in policy["match_columns"]]
+        assert all(condition in expected[key] for condition in conditions), key
+        assert len(conditions) == expected[key].count("has_tag_value("), key
+        assert policy["to_principals"] == ["account users"], key
+        assert policy["except_principals"] == [identity], key
+
+
+# Proves that the exempt identity is really the one that runs the pipeline. If they differ, the next
+# load would store masked values in silver and empty gold.
+def test_the_pipeline_identity_is_exempt(bundle_vars):
+    found = [
+        databricks("pipelines", "get", pipeline["pipeline_id"])
+        for pipeline in databricks("pipelines", "list-pipelines")
+        if pipeline["name"].endswith("insurance_lakehouse")  # dev has a prefix, prod has not
+    ]
+    ours = [p["run_as_user_name"] for p in found if p["spec"]["catalog"] == bundle_vars["catalog"]]
+    assert ours == [bundle_vars["pipeline_identity"]]
+
+
+# Proves that each mask fits the type of its column. Text cannot replace a date: the query of a
+# reader would fail, and we would not notice, because we are exempt.
+def test_masks_fit_the_type(spark, bundle_vars, schemas):
+    found = spark.sql(f"""
+        SELECT table_name, column_name, data_type
+        FROM {bundle_vars["catalog"]}.information_schema.columns
+        WHERE table_schema = '{schemas["silver"]}'""").collect()
+    types = {(row.table_name, row.column_name): row.data_type for row in found}
+    masked = {key: kind for key, kind in GOVERNANCE.classes.items() if kind in c.MASKED}
+    assert masked
+    for (_, table, column), kind in masked.items():
+        assert types[table, column] == ("DATE" if kind == "pii_date" else "STRING"), (table, column)

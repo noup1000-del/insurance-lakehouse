@@ -16,6 +16,7 @@ Personal context is in `CLAUDE.local.md`, which is not in Git.
 
 ## Platform constraints
 - **Databricks Free Edition**: serverless only, no custom clusters, limited compute. Design everything to run on serverless. Flag any feature that Free Edition doesn't support.
+- **At most 500 tables in the metastore** (ADR 0001). Every test in a temporary schema prints the table count before and after, and cleans up. Check the count before creating many tables.
 - Develop locally in **VS Code** with the Databricks extension, Databricks CLI and Databricks Connect.
 - Deploy **only** through Declarative Automation Bundles (`databricks bundle validate / deploy / run`).
 - Code in a public GitHub repo; CI/CD with GitHub Actions.
@@ -73,7 +74,7 @@ insurance-lakehouse/
 │   ├── bronze/  quality/  silver/  gold/
 │   │   ├── *.py            # helper modules of the layer: importable, unit-tested
 │   │   └── transformations/  # tables and flows, the only files the pipeline loads
-│   ├── governance/         # class and tags of every column (config/governance.yml)
+│   ├── governance/         # class, tags, masks and row filters (config/governance.yml)
 │   └── explorations/       # queries to run by hand, never part of the pipeline
 ├── config/                 # domains, quality rules, code mappings, silver, gold, governance, generator
 ├── generator/              # synthetic source data

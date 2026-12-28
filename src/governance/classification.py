@@ -22,7 +22,9 @@ import yaml
 
 from common.domains import SourceTable
 
-CLASSES = ("pii", "sensitive", "public")
+# Every class except public is also a value of the tag data_class. What each means: governance.yml.
+MASKED = ("pii", "pii_date", "sensitive", "sensitive_by_entity")
+CLASSES = (*MASKED, "indirect", "public")
 HISTORY_COLUMNS = ("__START_AT", "__END_AT")  # AUTO CDC adds these to a history table
 
 
@@ -46,6 +48,7 @@ class Governance:
     tags: dict[str, list[str]]
     classes: dict[Key, str]
     gold_without_entity: list[str]
+    not_sensitive_for: list[str]  # entities whose loss code is not a diagnosis
     groups: dict[str, str]  # name without the prefix of the environment -> purpose
 
 
@@ -79,7 +82,13 @@ def parse_governance(raw: dict[str, Any], sources: list[SourceTable]) -> Governa
     for name, purpose in raw["groups"].items():
         for entity in entities if "{entity}" in name else [""]:
             groups[name.replace("{entity}", entity)] = purpose
-    return Governance(raw["tags"], _classes(raw, sources), raw["gold_without_entity"], groups)
+    return Governance(
+        tags=raw["tags"],
+        classes=_classes(raw, sources),
+        gold_without_entity=raw["gold_without_entity"],
+        not_sensitive_for=raw["not_sensitive_for"],
+        groups=groups,
+    )
 
 
 def load_governance(folder: Path, sources: list[SourceTable]) -> Governance:
