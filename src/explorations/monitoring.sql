@@ -8,13 +8,15 @@
 -- System tables are made by Databricks and are read-only. They are some hours behind, so they are not
 -- meant to follow a run that is busy. For that, use the UI or scripts/report_runs.py.
 --
--- Exam §4: system tables (billing, lakeflow, access), pipeline event log.
+-- Exam §4: system tables (billing, lakeflow, access), pipeline event log. Exam §5: cost.
 
--- 1. DBUs per job, pipeline or other product in the last 7 days, most expensive first.
+-- 1. DBUs per day and per job, pipeline or other product in the last 7 days, most expensive first.
 -- lakeflow.jobs and lakeflow.pipelines hold one row per change of the settings, so QUALIFY keeps the
 -- newest. Without it, a job that was changed ten times would count ten times.
 -- A job named ssh-server-bootstrap is the connection of VS Code to Databricks compute. It costs DBUs for
 -- as long as it is open.
+-- Free Genie usage has its own line. It counts tokens and not compute, so the DBU alert leaves it out;
+-- here a heavy Genie day stays visible (ADR 0008).
 -- To get money instead of DBUs, join system.billing.list_prices on sku_name and the period. That table
 -- does not work on Free Edition.
 WITH jobs AS (
@@ -23,13 +25,15 @@ WITH jobs AS (
 pipelines AS (
     SELECT pipeline_id, name FROM system.lakeflow.pipelines
     QUALIFY row_number() OVER (PARTITION BY workspace_id, pipeline_id ORDER BY change_time DESC) = 1)
-SELECT billing_origin_product AS product, coalesce(jobs.name, pipelines.name, usage_metadata.job_name) AS name,
+SELECT usage_date, billing_origin_product AS product,
+    CASE WHEN sku_name = 'GENIE_FREE_USAGE' THEN 'free usage, not in the DBU alert'
+        ELSE coalesce(jobs.name, pipelines.name, usage_metadata.job_name) END AS name,
     round(sum(usage_quantity), 2) AS dbus
 FROM system.billing.usage
 LEFT JOIN jobs ON usage_metadata.job_id = jobs.job_id
 LEFT JOIN pipelines ON usage_metadata.dlt_pipeline_id = pipelines.pipeline_id
 WHERE usage_unit = 'DBU' AND usage_date >= current_date() - INTERVAL 7 DAYS
-GROUP BY ALL ORDER BY dbus DESC;
+GROUP BY ALL ORDER BY usage_date DESC, dbus DESC;
 
 -- 2. Runs per task in the last 7 days: how often, how often failed, and how long.
 -- A long run has one row per hour, so first add those up per run. result_state is only filled in the
@@ -79,3 +83,44 @@ SELECT request_id, min(trigger_type) AS started_by, count(DISTINCT update_id) AS
 FROM system.lakeflow.pipeline_update_timeline
 WHERE pipeline_id = :pipeline_id AND period_start_time >= current_date() - INTERVAL 7 DAYS
 GROUP BY request_id ORDER BY started DESC;
+
+-- 6. DBUs per update of the pipeline in the last 7 days: what does one load cost?
+-- Gotcha: this is not everything. Part of the DBUs of a pipeline has no update ID, on development days
+-- more than half. The last row, without an update, shows how much that was.
+-- Exam §5: cost of a workload from system tables.
+WITH updates AS (
+    SELECT update_id, max(update_type) AS update_type, max(trigger_type) AS started_by,
+        min(period_start_time) AS started
+    FROM system.lakeflow.pipeline_update_timeline WHERE pipeline_id = :pipeline_id GROUP BY update_id)
+SELECT started, started_by, update_type, round(sum(usage_quantity), 2) AS dbus
+FROM system.billing.usage
+LEFT JOIN updates ON usage_metadata.dlt_update_id = update_id
+WHERE usage_unit = 'DBU' AND usage_date >= current_date() - INTERVAL 7 DAYS
+  AND usage_metadata.dlt_pipeline_id = :pipeline_id
+GROUP BY ALL ORDER BY started DESC NULLS LAST;
+
+-- 7. How long was the SQL warehouse on, and in how many of those minutes did a query run? The rest is
+-- paid waiting: a warehouse costs the same whether it is busy or not, until auto stop.
+-- A session starts with STARTING and ends with STOPPED. lead() puts the end next to the start; a
+-- warehouse that is on now has no end yet.
+-- 4 DBUs per hour is for size 2X-Small, the only one on Free Edition.
+-- Exam §5: idle compute, auto stop.
+WITH sessions AS (
+    SELECT event_type, event_time AS started,
+        coalesce(lead(event_time) OVER (PARTITION BY warehouse_id ORDER BY event_time),
+            current_timestamp()) AS stopped
+    FROM system.compute.warehouse_events
+    WHERE event_type IN ('STARTING', 'STOPPED') AND event_time >= current_date() - INTERVAL 7 DAYS),
+on_time AS (
+    SELECT date(started) AS day, sum(timestampdiff(SECOND, started, stopped)) / 60 AS minutes_on
+    FROM sessions WHERE event_type = 'STARTING' GROUP BY ALL),
+busy_time AS (
+    -- One row per minute that a query touches. DISTINCT, because queries can run at the same time.
+    SELECT date(minute) AS day, count(DISTINCT minute) AS minutes_busy
+    FROM system.query.history
+    LATERAL VIEW explode(sequence(date_trunc('MINUTE', start_time), date_trunc('MINUTE', end_time),
+        INTERVAL 1 MINUTE)) AS minute
+    WHERE compute.warehouse_id IS NOT NULL AND start_time >= current_date() - INTERVAL 7 DAYS
+    GROUP BY ALL)
+SELECT day, round(minutes_on) AS minutes_on, minutes_busy, round(minutes_on / 60 * 4, 1) AS dbus
+FROM on_time LEFT JOIN busy_time USING (day) ORDER BY day DESC;

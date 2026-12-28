@@ -75,7 +75,7 @@ Defined in [monitoring.yml](../resources/monitoring.yml). Why it works this way,
 | `check_waiting_snapshots` | After `load`, also when that failed | Alert `waiting_snapshots`: email when a snapshot day was refused |
 | `all_days_loaded` | After that alert | If/Else: continues only when no day is waiting |
 | `check_claims_ratio` | Only when all days are loaded | Alert `claims_ratio`: email when the newest month of an entity is above `claims_ratio_limit`. A business signal |
-| `check_dbus` | At the start, needs no load | Alert `daily_dbus`: email when the whole workspace used more than `daily_dbu_limit` DBUs yesterday, free Genie usage included |
+| `check_dbus` | At the start, needs no load | Alert `daily_dbus`: email when the whole workspace used more than `daily_dbu_limit` DBUs yesterday, without free Genie usage |
 
 Emails go to whoever deploys, also when a run fails.
 
@@ -84,7 +84,7 @@ Emails go to whoever deploys, also when a run fails.
 | Question | Where |
 |---|---|
 | What is running, and which task failed? | `python scripts/report_runs.py` |
-| Cost, run times, retries and who read personal data | [monitoring.sql](../src/explorations/monitoring.sql), on the system tables. These are some hours behind |
+| Cost per day, load and warehouse hour, run times, retries, and who read personal data | [monitoring.sql](../src/explorations/monitoring.sql), on the system tables. These are some hours behind |
 | How many rows broke each quality rule? | [monitoring.sql](../src/explorations/monitoring.sql), query 4, on the event log of the pipeline |
 | Why did an update fail, or where is a row? | [How to debug](#how-to-debug) |
 
