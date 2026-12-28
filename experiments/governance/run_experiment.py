@@ -1,9 +1,10 @@
-"""Test masks, row filters and grants with a second identity, before we build them (ADR 0009).
+"""Test the real masks and row filters with a second identity, on a test schema (ADR 0009).
 
-Place in the flow: none. Everything is in its own schema, insurance_dev.governance_test. In this
-folder:
+Place in the flow: none. The tables are in insurance_dev.governance_test, and the functions of the
+policies in insurance_dev.governance_test_functions. The policies are NOT a copy: they come from
+src/governance/policies.py, the same code that protects silver and gold. In this folder:
 
-    python run_experiment.py --warehouse-id <id>            (all steps, about 13 minutes)
+    python run_experiment.py --warehouse-id <id>            (all steps, about 12 minutes)
     python run_experiment.py --warehouse-id <id> --quick    (steps 1 to 4 and 8)
 
 Who is who:
@@ -18,13 +19,16 @@ Steps. Each check prints ok or DIFFERENT; the script always continues, and alway
    work, and do they store real values?
 4. Ways around a mask: internal tables, the feed, time travel, views, the metric view.
 5. The reader joins a second group. Then two policies, one per group.
-6. Fully refresh. Are the tags still there?
+6. Fully refresh. Are the tags still there, and does the reader still see masks?
 7. The control: the same policies without the exemption. What does the pipeline store now?
-8. Clean up: the schema with its policies, groups, tag, rights and the secret. The service principal
+8. Clean up: the schemas with their policies, groups, rights and the secret. The service principal
    stays, without a secret and without rights.
 
+The number of tables is printed at the start and the end: the metastore allows 500, and a dropped
+schema still counts for a while (ADR 0001).
+
 Safety:
-- Every policy is made by create_policy(), which can only attach to the test schema.
+- Every policy goes through create_policy(), which refuses any other schema than the test schema.
 - The secret is valid for one hour, stays in the memory of this script and is never printed.
 
 Exam §6: ABAC, row filters, column masks, least privilege. Exam §7: inheritance.
@@ -32,6 +36,7 @@ Exam §6: ABAC, row filters, column masks, least privilege. Exam §7: inheritanc
 
 import argparse
 import subprocess
+import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -39,13 +44,18 @@ from typing import Any
 
 from databricks.sdk import WorkspaceClient
 from databricks.sdk.service.sql import StatementState
-from databricks.sdk.service.tags import TagPolicy, Value
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))  # the code that we test
+
+from governance.policies import function_statements, policies  # noqa: E402
 
 CATALOG = "insurance_dev"
 S = f"{CATALOG}.governance_test"
+F = f"{CATALOG}.governance_test_functions"
 READER = "governance-test"
-TAG = "gov_test_class"  # account-wide, so with a name that nothing else uses
-GROUPS = {"life": "gov_test_life", "general": "gov_test_general"}
+PREFIX = "gov_test"
+# Nobody joins the last one. Step 7 exempts it, so that the policies exempt nobody who matters.
+GROUPS = {name: f"{PREFIX}_{name}" for name in ("life", "general", "all_entities")}
 SCIM = "/api/2.0/account/scim/v2"  # account groups. Workspace-local groups cannot get UC grants
 RESULTS: list[bool] = []
 
@@ -106,36 +116,16 @@ def bundle(*command: str) -> None:
         raise RuntimeError((result.stdout + result.stderr)[-1500:])
 
 
-def create_policy(us: Identity, name: str, body: str) -> None:
-    """The only place that makes a policy. ON SCHEMA is fixed, so it can never reach real tables."""
-    us.sql(f"CREATE OR REPLACE POLICY {name} ON SCHEMA {S} {body}")
+def create_policy(us: Identity, statement: str) -> None:
+    """The only place that makes a policy. It can never reach the real tables."""
+    assert f" ON SCHEMA {S} " in statement, statement
+    us.sql(statement)
 
 
 def create_policies(us: Identity, exempt: str) -> None:
-    """`exempt` is the EXCEPT clause, or empty for the control in step 7."""
-    # A table with one entity: every value is a diagnosis.
-    create_policy(
-        us,
-        "mask_diagnosis",
-        f"""COLUMN MASK {S}.hide_code TO `account users` {exempt} FOR TABLES
-        MATCH COLUMNS has_tag_value('{TAG}', 'diagnosis') AS code ON COLUMN code""",
-    )
-    # A table with all entities: the mask also gets the entity of the row. The masked column itself
-    # is always the first argument, USING COLUMNS gives the rest.
-    create_policy(
-        us,
-        "mask_diagnosis_by_entity",
-        f"""COLUMN MASK {S}.hide_code_by_entity TO `account users` {exempt} FOR TABLES
-        MATCH COLUMNS has_tag_value('{TAG}', 'diagnosis_by_entity') AS code,
-            has_tag_value('{TAG}', 'entity') AS entity
-        ON COLUMN code USING COLUMNS (entity)""",
-    )
-    create_policy(
-        us,
-        "filter_entity",
-        f"""ROW FILTER {S}.may_see_entity TO `account users` {exempt} FOR TABLES
-        MATCH COLUMNS has_tag_value('{TAG}', 'entity') AS entity USING COLUMNS (entity)""",
-    )
+    """The real policies. Our test schema plays both silver and gold."""
+    for statement in policies(F, S, S, exempt).values():
+        create_policy(us, statement)
 
 
 def insert_changes(us: Identity, number: int) -> None:
@@ -144,7 +134,11 @@ def insert_changes(us: Identity, number: int) -> None:
     for entity, code in (("life", "I21"), ("general", "FLOOD")):
         for hour, status in ((8, "REPORTED"), (9, "APPROVED")):
             at = f"TIMESTAMP '2026-01-0{number} 0{hour}:00:00'"
-            rows.append(f"('{entity}', 'CL{number}', '{code}', '{status}', {at})")
+            person = "'Test Person', DATE '1980-05-17'"
+            rows.append(f"('{entity}', 'CL{number}', '{code}', '{status}', {at}, {person})")
+    if number == 1:  # an unknown member, as in the dimensions of gold
+        at = "TIMESTAMP '2026-01-01 08:00:00'"
+        rows.append(f"('Unknown', 'CL0', 'NONE', 'REPORTED', {at}, NULL, NULL)")
     us.sql(f"INSERT INTO {S}.changes VALUES {', '.join(rows)}")
 
 
@@ -155,22 +149,30 @@ VERSIONS = f"SELECT entity, count(*) FROM {S}.claim_status_versions GROUP BY 1 O
 METRIC = f"SELECT entity, MEASURE(claims) FROM {S}.mv_claims GROUP BY 1 ORDER BY 1"
 
 
+PERSONS = f"SELECT DISTINCT customer_name, birth_date FROM {S}.life_claims_history"
+UNKNOWN = ("Unknown", "CL0", "NONE")
+HIDDEN = ("Unknown", "CL0", "***")  # the reader sees the row, but its code is not from General
+
+
 def real(*numbers: int) -> list[tuple]:
-    """The unmasked rows of all entities."""
+    """The unmasked rows of all entities. Capitals sort first."""
     codes = (("general", "FLOOD"), ("life", "I21"))
-    return [(entity, f"CL{n}", code) for entity, code in codes for n in numbers]
+    return [UNKNOWN] + [(entity, f"CL{n}", code) for entity, code in codes for n in numbers]
 
 
 def tag_columns(us: Identity) -> None:
-    for table, column, value in (
-        ("life_claims_history", "loss_code", "diagnosis"),
-        ("claim_events", "loss_code", "diagnosis_by_entity"),
-        ("claim_events", "entity", "entity"),
-        ("fact_claims", "loss_code", "diagnosis_by_entity"),
-        ("fact_claims", "entity", "entity"),
-        ("claim_status_versions", "entity", "entity"),
+    for table, column, tag, value in (
+        ("life_claims_history", "loss_code", "data_class", "sensitive"),
+        ("life_claims_history", "customer_name", "data_class", "pii"),
+        ("life_claims_history", "birth_date", "data_class", "pii_date"),
+        ("life_claims_history", "claim_id", "data_class", "indirect"),
+        ("claim_events", "loss_code", "data_class", "sensitive_by_entity"),
+        ("claim_events", "entity", "row_scope", "entity"),
+        ("fact_claims", "loss_code", "data_class", "sensitive_by_entity"),
+        ("fact_claims", "entity", "row_scope", "entity"),
+        ("claim_status_versions", "entity", "row_scope", "entity"),
     ):
-        us.sql(f"SET TAG ON COLUMN {S}.{table}.{column} `{TAG}` = `{value}`")
+        us.sql(f"SET TAG ON COLUMN {S}.{table}.{column} `{tag}` = `{value}`")
 
 
 def run_tests(
@@ -183,7 +185,8 @@ def run_tests(
     # is_account_group_member() is false, so the filter shows no rows at all.
     join("life")
     us.sql(f"""CREATE TABLE {S}.changes
-        (entity STRING, claim_id STRING, loss_code STRING, status STRING, changed_at TIMESTAMP)""")
+        (entity STRING, claim_id STRING, loss_code STRING, status STRING, changed_at TIMESTAMP,
+        customer_name STRING, birth_date DATE)""")
     insert_changes(us, 1)
     bundle("run", "governance_test")
     check("we see everything", us.attempt(EVENTS), real(1))
@@ -201,16 +204,19 @@ def run_tests(
     check("but not the real gold", reader.attempt(other), "INSUFFICIENT_PERMISSIONS")
 
     print("\nStep 2: tags and policies. The reader is in the group of Life")
-    us.sql(f"CREATE FUNCTION {S}.hide_code(code STRING) RETURNS STRING RETURN '***'")
-    us.sql(f"""CREATE FUNCTION {S}.hide_code_by_entity(code STRING, entity STRING) RETURNS STRING
-        RETURN CASE WHEN entity = 'general' THEN code ELSE '***' END""")
-    us.sql(f"""CREATE FUNCTION {S}.may_see_entity(entity STRING) RETURNS BOOLEAN
-        RETURN is_account_group_member(concat('gov_test_', entity))""")
+    for statement in function_statements(F, PREFIX, ["general"]):
+        us.sql(statement)
     tag_columns(us)
-    create_policies(us, f"EXCEPT `{me}`")
-    life = [("life", "CL1", "***")]
+    create_policies(us, me)
+    life = [HIDDEN, ("life", "CL1", "***")]
     check("reader: only Life, masked", eventually(lambda: reader.attempt(EVENTS), life), life)
     check("reader: the materialized view too", reader.attempt(FACTS), life)
+    # The reader has no rights on the schema with the functions, and the masks still work.
+    function = f"SELECT {F}.mask_text('x')"
+    check("reader: no right on the function", reader.attempt(function), "ERROR")
+    masked = [("***", "1980-01-01")]
+    check("reader: name hidden, only the year of birth", reader.attempt(PERSONS), masked)
+    check("we: the real name", us.attempt(PERSONS), [("Test Person", "1980-05-17")])
     check("reader: history of Life masked", reader.attempt(LIFE_CODES), [("CL1", "***")])
     check("we are exempt", us.attempt(EVENTS), real(1))
 
@@ -223,7 +229,7 @@ def run_tests(
         [("general", "4"), ("life", "4")],
     )
     check("the materialized view stored real values", us.attempt(FACTS), real(1, 2))
-    life = [("life", "CL1", "***"), ("life", "CL2", "***")]
+    life = [HIDDEN, ("life", "CL1", "***"), ("life", "CL2", "***")]
     check("reader: new rows are masked too", reader.attempt(FACTS), life)
 
     print("\nStep 4: ways around a mask")
@@ -256,17 +262,25 @@ measures:
 $$""")
     view = f"SELECT entity, claim_id, loss_code FROM {S}.v_claims ORDER BY 1, 2"
     check("reader: a view that we own", reader.attempt(view), life)
-    check("reader: a metric view that we own", reader.attempt(METRIC), [("life", "2")])
-    check("we: the metric view", us.attempt(METRIC), [("general", "2"), ("life", "2")])
+    check(
+        "reader: a metric view that we own",
+        reader.attempt(METRIC),
+        [("Unknown", "1"), ("life", "2")],
+    )
+    check(
+        "we: the metric view",
+        us.attempt(METRIC),
+        [("Unknown", "1"), ("general", "2"), ("life", "2")],
+    )
     # The erasure job must delete and purge in tables with a policy.
     us.sql(f"DELETE FROM {S}.life_claims_history WHERE claim_id = 'CL2'")
     us.sql(f"REORG TABLE {S}.life_claims_history APPLY (PURGE)")
     check("we: delete and purge in a masked table", us.attempt(LIFE_CODES), [("CL1", "I21")])
 
     # What a forgotten tag does, per kind of policy. All three at once, to wait only once.
-    us.sql(f"UNSET TAG ON COLUMN {S}.life_claims_history.loss_code `{TAG}`")
-    us.sql(f"UNSET TAG ON COLUMN {S}.claim_status_versions.entity `{TAG}`")
-    us.sql(f"UNSET TAG ON COLUMN {S}.fact_claims.entity `{TAG}`")
+    us.sql(f"UNSET TAG ON COLUMN {S}.life_claims_history.loss_code `data_class`")
+    us.sql(f"UNSET TAG ON COLUMN {S}.claim_status_versions.entity `row_scope`")
+    us.sql(f"UNSET TAG ON COLUMN {S}.fact_claims.entity `row_scope`")
     open_codes = [("CL1", "I21")]
     found = eventually(lambda: reader.attempt(LIFE_CODES), open_codes)
     check("no tag on the masked column: the real value, no error", found, open_codes)
@@ -283,37 +297,38 @@ $$""")
 
     print("\nStep 5: two groups")
     join("general")
-    both = [*real(1, 2)[:2], *life]
+    both = [HIDDEN, *real(1, 2)[1:3], *life[1:]]
     found = eventually(lambda: reader.attempt(FACTS), both)
     check("one policy that asks for the group: both entities, only Life masked", found, both)
     us.sql(f"DROP POLICY filter_entity ON SCHEMA {S}")
-    for entity, group in GROUPS.items():
-        us.sql(f"""CREATE FUNCTION {S}.only_{entity}(entity STRING) RETURNS BOOLEAN
+    for entity in ("life", "general"):
+        group = GROUPS[entity]
+        us.sql(f"""CREATE FUNCTION {F}.only_{entity}(entity STRING) RETURNS BOOLEAN
             RETURN entity = '{entity}'""")
         create_policy(
             us,
-            f"filter_{entity}",
-            f"""ROW FILTER {S}.only_{entity} TO `{group}` FOR TABLES
-            MATCH COLUMNS has_tag_value('{TAG}', 'entity') AS entity USING COLUMNS (entity)""",
+            f"""CREATE POLICY filter_{entity} ON SCHEMA {S} ROW FILTER {F}.only_{entity}
+            TO `{group}` FOR TABLES
+            MATCH COLUMNS has_tag_value('row_scope', 'entity') AS entity USING COLUMNS (entity)""",
         )
     time.sleep(30)
     check("a policy per group: a member of two groups", reader.attempt(FACTS), "ERROR")
-    for entity in GROUPS:
+    for entity in ("life", "general"):
         us.sql(f"DROP POLICY filter_{entity} ON SCHEMA {S}")
-    create_policies(us, f"EXCEPT `{me}`")
+    create_policies(us, me)
 
     print("\nStep 6: a full refresh")
     bundle("run", "governance_test", "--full-refresh-all")
     count = f"""SELECT count(*) FROM {CATALOG}.information_schema.column_tags
-        WHERE schema_name = 'governance_test' AND tag_name = '{TAG}'
+        WHERE schema_name = 'governance_test' AND tag_name IN ('data_class', 'row_scope')
           AND table_name NOT LIKE '\\\\_\\\\_%'"""
-    check("the six tags are still there", us.attempt(count), [("6",)])
+    check("the nine tags are still there", us.attempt(count), [("9",)])
     check("reader: still masked", eventually(lambda: reader.attempt(FACTS), both), both)
     # Claim 2 of Life, deleted in step 4, is back: the source still has it.
     check("status versions, no row twice", us.attempt(VERSIONS), [("general", "4"), ("life", "4")])
 
-    print("\nStep 7: the control, without the exemption. We are in no group")
-    create_policies(us, "")
+    print("\nStep 7: the control, without our exemption. We are in no group")
+    create_policies(us, GROUPS["all_entities"])
     time.sleep(30)
     insert_changes(us, 3)
     try:
@@ -321,7 +336,7 @@ $$""")
         print("          the update succeeded")
     except RuntimeError as error:
         print(f"          the update failed: {str(error)[-900:]}")
-    create_policies(us, f"EXCEPT `{me}`")
+    create_policies(us, me)
     time.sleep(30)
     print(f"          stored in the materialized view: {us.attempt(FACTS)}")
     print(f"          stored in the status versions:   {us.attempt(VERSIONS)}")
@@ -340,12 +355,26 @@ def main() -> None:
     # Refuse to start when something with one of our names exists: the clean-up would delete it.
     names = [group["displayName"] for group in api("GET", f"{SCIM}/Groups").get("Resources", [])]
     assert not set(names) & set(GROUPS.values()), "A test group already exists"
-    assert not us.sql(f"SHOW SCHEMAS IN {CATALOG} LIKE 'governance_test'"), "The schema exists"
-    assert TAG not in [tag.tag_key for tag in client.tag_policies.list_tag_policies()], "Tag exists"
+    assert not us.sql(f"SHOW SCHEMAS IN {CATALOG} LIKE 'governance_test*'"), "The schema exists"
 
     found = list(client.service_principals.list(filter=f'displayName eq "{READER}"'))
     principal = found[0] if found else client.service_principals.create(display_name=READER)
     undo: list[tuple[str, Callable[[], Any]]] = []  # what to clean up, newest first
+
+    def count_tables(when: str) -> None:
+        """The quota is counted again at most every 30 minutes, so the time matters."""
+        metastore = client.metastores.current().metastore_id
+        quota = client.resource_quotas.get_quota("metastore", metastore, "table-quota").quota_info
+        minutes = (time.time() - quota.last_refreshed_at / 1000) / 60
+        here = us.sql(f"""SELECT count(*) FROM {CATALOG}.information_schema.tables
+            WHERE table_schema LIKE 'governance_test%'""")[0][0]
+        print(
+            f"tables {when}: {here} in the test schemas; metastore {quota.quota_count} of"
+            f" {quota.quota_limit}, counted {minutes:.0f} minutes ago",
+            flush=True,
+        )
+
+    count_tables("before")
     try:
         secret = client.service_principal_secrets_proxy.create(principal.id, lifetime="3600s")
         secrets = client.service_principal_secrets_proxy
@@ -375,10 +404,6 @@ def main() -> None:
             ids[entity] = api("POST", f"{SCIM}/Groups", body={"displayName": group})["id"]
             remove = lambda i=ids[entity]: api("DELETE", f"{SCIM}/Groups/{i}")  # noqa: E731
             undo.append((f"group {group}", remove))
-        # A governed tag only accepts the values in its list. An empty list accepts none.
-        values = [Value(name=v) for v in ("diagnosis", "diagnosis_by_entity", "entity")]
-        client.tag_policies.create_tag_policy(TagPolicy(tag_key=TAG, values=values))
-        undo.append((f"tag {TAG}", lambda: client.tag_policies.delete_tag_policy(TAG)))
         revoke = f"REVOKE USE CATALOG ON CATALOG {CATALOG} FROM `{principal.application_id}`"
         undo.append(("USE CATALOG", lambda: us.sql(revoke)))
         undo.append(("schema, policies and pipeline", lambda: bundle("destroy", "--auto-approve")))
@@ -400,12 +425,14 @@ def main() -> None:
         run_tests(us, Identity(login, warehouse), me, join, args.quick)
     finally:
         print("\nStep 8: clean up")
+        count_tables("at the end of the test")
         for what, action in reversed(undo):
             try:
                 action()
                 print(f"removed   {what}")
             except Exception as error:  # noqa: BLE001 - one failure must not stop the others
                 print(f"NOT REMOVED {what}: {str(error)[:300]}")
+    count_tables("after the clean-up")
     print(f"\n{sum(RESULTS)} of {len(RESULTS)} checks as expected")
 
 

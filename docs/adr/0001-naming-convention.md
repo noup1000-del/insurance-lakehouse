@@ -58,6 +58,29 @@ Rules:
 - Bundle development mode normally prefixes schema names with the developer's name. That is switched off because dev already has its own catalog. With several developers, it should be switched back on.
 - The two catalogs are created once, outside the bundle, so that `bundle destroy` cannot drop them. Schemas and the landing volume are managed by the bundle.
 
+## The limit of 500 tables
+
+Added on 2026-12-28. Dev and prod share one metastore, and Free Edition allows **500 tables in it**, and 100 per schema. The [docs](https://docs.databricks.com/aws/en/resources/limits) name much higher limits; ours come from the quota API, and cannot be raised.
+
+**What counts.** The docs do not say. This model fits all four counts we have: 445, 449, 451 and 466. We predicted 451 beforehand, and 466 is 451 plus the 15 tables of a test that had just been dropped:
+
+| Counts | On 2026-12-28 |
+|---|---|
+| Our own objects that exist: tables, views, metric views, and the internal tables of the pipelines | 138 |
+| Everything in a schema that was dropped less than a day ago, mostly test schemas | 328 |
+| **Total** | **466** |
+
+- **Not counted:** `information_schema`, `system`, `samples`, and tables dropped one by one, even while `UNDROP` still works.
+- **A dropped schema stops counting after a while.** Schemas dropped 2 hours earlier still counted, schemas dropped 22 hours earlier did not. We have not measured the exact moment.
+- **Every streaming table and materialized view counts twice.** What you see has no files of its own: it points to a hidden Delta table `__materialization_mat_...` that holds the data. So the data is there once, but Unity Catalog has two objects. Silver has one `MANAGED` table more than streaming tables, because `conversion_failures` is a materialized view.
+
+**What prod adds:** 122 objects, so 260 for dev and prod together. That fits, but not on a day with many tests: on 2026-12-28 it would have been 588.
+
+**Rules:**
+
+- **Check the count before a prod deploy** or a test with its own schema: `databricks resource-quotas get-quota metastore <metastore ID> table-quota`. It is refreshed at most every 30 minutes, and only after something was created.
+- **Every test in a temporary schema prints the table count** before and after, and cleans up.
+
 ## References
 
 - [Free Edition limitations](https://docs.databricks.com/aws/en/getting-started/free-edition-limitations)

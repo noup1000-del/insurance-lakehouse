@@ -1,12 +1,13 @@
-# The job for what a bundle has no resource type for: the metric views of gold (ADR 0006), and the tags
-# on the columns of silver and gold (ADR 0009).
+# The job for what a bundle has no resource type for: the metric views of gold (ADR 0006), and the tags,
+# column masks and row filters of silver and gold (ADR 0009).
 #
-# Place in the flow: silver and gold -> metric views -> tags.
+# Place in the flow: silver and gold -> metric views -> tags -> masks and row filters.
 #
 # Steps:
 # 1. `metric_views` creates or changes the metric views.
 # 2. `column_tags` puts the tags of config/governance.yml on the columns. It fails when a column has no
 #    class there.
+# 3. `policies` makes the masks and row filters that look for those tags.
 #
 # Run it after a deployment: databricks bundle run deploy_views -t dev
 # It is separate from load_and_check, because a definition changes with a deployment and not with a
@@ -54,6 +55,28 @@ resources:
           # because serverless also retries by itself.
           max_retries: 0
           disable_auto_optimization: true
+        - task_key: policies
+          # After the tags: without a tag, a policy protects nothing and gives no error.
+          depends_on:
+            - task_key: column_tags
+          environment_key: default
+          spark_python_task:
+            python_file: ../src/governance/deploy_policies.py
+            parameters:
+              - --root
+              - ${workspace.file_path}
+              - --catalog
+              - ${var.catalog}
+              - --silver-schema
+              - ${resources.schemas.silver.name}
+              - --gold-schema
+              - ${resources.schemas.gold.name}
+              - --governance-schema
+              - ${resources.schemas.governance.name}
+              - --group-prefix
+              - ${var.group_prefix}
+              - --exempt
+              - ${var.pipeline_identity}
       environments:
         - environment_key: default
           spec:

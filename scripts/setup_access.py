@@ -8,11 +8,11 @@ BEFORE the first deployment: the bundle gives rights to these groups.
 
 Steps:
 1. Read the names of the catalog and the groups from the bundle and config/governance.yml.
-2. Create the governed tags with their allowed values, if they do not exist.
+2. Create the governed tags with their allowed values, or add the values that are missing.
 3. Create the groups, if they do not exist. Without members: those come after the policies.
 4. Give each group USE CATALOG. That shows no data: rights on a schema come from the bundle.
 
-It is safe to run again: nothing that exists is changed, and no member is added or removed.
+It is safe to run again: nothing is removed, and no member is added or removed.
 
 Why the account API for the groups: a group that is made with `databricks groups create` belongs to
 the workspace only, and Unity Catalog does not accept it for a grant.
@@ -58,9 +58,14 @@ def create_tags(tags: dict[str, list[str]]) -> None:
             }
             databricks("tag-policies", "create-tag-policy", "--json", json.dumps(body))
             print(f"created governed tag {key}")
-        elif existing[key] != set(values):
-            # Not changed here: another project may use the same tag.
-            raise SystemExit(f"{key} exists with other values: {sorted(existing[key])}")
+        elif missing := sorted(set(values) - existing[key]):
+            # The update replaces the whole list, so the old values must be in it. We never remove
+            # one: a column may still have it.
+            body = {"values": [{"name": value} for value in sorted(existing[key]) + missing]}
+            databricks(
+                "tag-policies", "update-tag-policy", key, "values", "--json", json.dumps(body)
+            )
+            print(f"added {', '.join(missing)} to governed tag {key}")
         else:
             print(f"kept governed tag {key}")
 

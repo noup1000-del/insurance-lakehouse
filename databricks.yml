@@ -48,6 +48,11 @@ variables:
   group_prefix:
     description: Start of the names of the groups that get access, such as insurance_dev_life (ADR 0009)
     default: insurance_${bundle.target}   # groups are account-wide, so dev and prod need their own
+  pipeline_identity:
+    description: Who runs the pipeline and the jobs. Exempt from every mask and row filter (ADR 0009)
+    # Must be the same as run_as. If it is not, the next load stores masked values, or empties gold.
+    # In both targets that is whoever deploys. For a service principal, userName is its application ID.
+    default: ${workspace.current_user.userName}
   secret_scope:
     description: Secret scope with the key for the hashes in the erasure log (ADR 0003)
     default: insurance-${bundle.target}   # one per environment, so dev can never match prod hashes

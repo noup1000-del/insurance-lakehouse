@@ -23,11 +23,11 @@ All 45 objectives of the guide have a row below. Check two weeks before the exam
 | §3 | 12% | 3 | 0 | 1 | 0 | 0 |
 | §4 | 10% | 4 | 1 | 0 | 0 | 0 |
 | §5 | 15% | 6 | 0 | 0 | 0 | 0 |
-| §6 | 8% | 1 | 4 | 0 | 0 | 0 |
+| §6 | 8% | 2 | 3 | 0 | 0 | 0 |
 | §7 | 5% | 2 | 0 | 0 | 0 | 0 |
 | §8 | 10% | 2 | 1 | 0 | 1 | 0 |
 | §9 | 5% | 2 | 0 | 0 | 0 | 0 |
-| **Total** | 100% | **28** | **8** | **3** | **5** | **1** |
+| **Total** | 100% | **29** | **7** | **3** | **5** | **1** |
 
 ## Order of work
 
@@ -37,7 +37,7 @@ Every open objective that Free Edition can run belongs to one package. We build 
 |---|---|---|---|
 | 1. Daily job and monitoring | Done | 0 | - |
 | 2. Cost and performance, on dev data | Done | 0 | - |
-| 3. Governance | The rest of §6: masks, row filters, erasure; the security alert of §4 | 5 | The erasure job waits for the VACUUM check |
+| 3. Governance | The rest of §6: tokenization, Data Classification, erasure; the security alert of §4 | 4 | The erasure job waits for the VACUUM check |
 | 4. Prod deploy | §8 CI/CD and Git folders | 1 | The VACUUM check, from 2027-01-02 |
 | 5. Silver and gold extras | §1 test functions; §3 AI functions | 2 | - |
 | 6. Sharing and federation | §2 OpenSharing, federation | 2 | - |
@@ -119,9 +119,9 @@ Details the guide asks for that a row below does not show yet. They do not chang
 | Objective | Implemented in | Proven by | Status |
 |---|---|---|---|
 | Least privilege, on data and workspace resources | [ADR 0007](adr/0007-ci-cd.md): rights of `ci-validate` and the warehouse, set by hand. Data: [unity_catalog.yml](../resources/unity_catalog.yml) → `grants`, to a group per role; [setup_access.py](../scripts/setup_access.py) → `create_groups` | [test_governance_tables](../tests/data/test_governance_tables.py) → `test_only_our_groups_have_rights` | covered |
-| ABAC with governed tags | Tags: [setup_access.py](../scripts/setup_access.py) → `create_tags`. Policies, only tested: [run_experiment.py](../experiments/governance/run_experiment.py) → `create_policies` ([ADR 0009](adr/0009-access-and-masking.md)). To do: masks and row filters in silver and gold | [test_governance_tables](../tests/data/test_governance_tables.py) → `test_tags_are_governed` | partly |
-| Anonymization and pseudonymization: hashing, tokenization, suppression, generalization | [tables.py](../src/silver/tables.py) → `erasure_hash` (hashing); [gold.yml](../config/gold.yml) → no names or contact details (suppression), `birth_year` (generalization). To do: tokenization, masks in silver | [test_gold](../tests/test_gold.py) → `test_no_direct_personal_data` *(unit)* | partly |
-| PII detection and masking, batch and streaming | [classification.py](../src/governance/classification.py) → `problems`: fails on a column without a class. To do: masks; Data Classification *(check)* | [test_governance_tables](../tests/data/test_governance_tables.py) → `test_every_real_column_is_classified` | partly |
+| ABAC with governed tags | Tags: [setup_access.py](../scripts/setup_access.py) → `create_tags`. Masks and row filters: [policies.py](../src/governance/policies.py) → `policies`, `function_statements` ([ADR 0009](adr/0009-access-and-masking.md)) | [test_governance_tables](../tests/data/test_governance_tables.py) → `test_policies_equal_the_code`; with a second identity: [run_experiment.py](../experiments/governance/run_experiment.py) → `run_tests` | covered |
+| Anonymization and pseudonymization: hashing, tokenization, suppression, generalization | [tables.py](../src/silver/tables.py) → `erasure_hash` (hashing); [gold.yml](../config/gold.yml) → no names or contact details (suppression), `birth_year` (generalization); [policies.py](../src/governance/policies.py) → `mask_text`, `mask_date`; class `indirect` for pseudonyms. To do: tokenization | [test_gold](../tests/test_gold.py) → `test_no_direct_personal_data` *(unit)* | partly |
+| PII detection and masking, batch and streaming | [classification.py](../src/governance/classification.py) → `problems`: fails on a column without a class; masks on streaming tables: `mask_pii`. To do: Data Classification *(check)* | [test_governance_tables](../tests/data/test_governance_tables.py) → `test_every_real_column_is_classified` | partly |
 | Purging, retention and right to erasure | [entity_tables.py](../src/silver/transformations/entity_tables.py) → `not_erased`; [dimensions.py](../src/gold/dimensions.py) → `erased_sql`; [setup_erasure.py](../scripts/setup_erasure.py) → `create_log`. To do: the erasure job ([ADR 0003](adr/0003-right-to-erasure.md)) | [test_gold_facts](../tests/data/test_gold_facts.py) → `test_no_erased_person_in_any_gold_table` | partly |
 
 ## §7 Data governance (5%)

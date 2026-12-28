@@ -73,9 +73,15 @@ for name in ("life", "general"):
 
 @dp.table
 def claim_events() -> DataFrame:
-    return spark.readStream.table("changes").select("entity", "claim_id", "loss_code", "status")
+    return spark.readStream.table("changes").select(
+        "entity", "claim_id", "loss_code", "status", "customer_name", "birth_date"
+    )
 
 
 @dp.materialized_view
 def fact_claims() -> DataFrame:
-    return spark.read.table("claim_events").where("status = 'REPORTED'").drop("status")
+    return (
+        spark.read.table("claim_events")
+        .where("status = 'REPORTED'")
+        .drop("status", "customer_name", "birth_date")
+    )

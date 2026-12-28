@@ -1,6 +1,6 @@
 # ADR 0009: access, column masks and row filters
 
-- **Status:** Accepted. Tested on 2026-12-28 with a small copy of our pipeline. In dev, the tags and grants are built; the masks, row filters and security alert are not
+- **Status:** Accepted. Tested on 2026-12-28 with a small copy of our pipeline. In dev, the tags, grants, masks and row filters are built; the security alert is not
 - **Date:** 2026-12-28
 
 ## Context
@@ -35,24 +35,46 @@ The [docs](https://docs.databricks.com/aws/en/data-governance/unity-catalog/abac
 
 **Tags.** [governance.yml](../../config/governance.yml) gives every column of silver and gold a class, and the job `deploy_views` turns the classes into tags.
 
-| Class | Meaning | Tag |
+| Class | Meaning | A reader sees |
 |---|---|---|
-| `pii` | Identifies a person directly | `data_class = pii` |
-| `sensitive` | Private, such as a diagnosis | `data_class = sensitive` |
-| `public` | Needs no mask for someone with rights on the table. Not "public to the world" | None |
-| Column `entity` in gold | For the row filter | `row_scope = entity` |
+| `pii` | Identifies a person directly | `***` |
+| `pii_date` | The same, as a date: `birth_date` | 1 January of that year |
+| `sensitive` | Private: the loss code of Life and Syariah, a diagnosis | `***` |
+| `sensitive_by_entity` | The same, in `claim_events` with all entities | `***`, except for General |
+| `indirect` | Personal data that does not name the person | The value |
+| `public` | Needs no attention by itself. No tag. Not "public to the world" | The value |
+
+Every class except `public` is a value of the governed tag `data_class`. Every column `entity` has `row_scope = entity`, for the row filter.
 
 - **Deny by default:** the check reads the columns from Databricks, not from our config. A column without a class stops the job before it tags anything, and fails the data test. So does a class for a column that is gone, and a gold table without `entity`.
 - **A unit test does the same for `silver.yml`**, so most new columns already fail on the pull request.
-- **Our choice, to confirm with a privacy officer:** gender, city, birth year and IDs are `public`. They do not identify someone alone, but together they can.
 
-**Grants.** Reading only, on two schemas. The groups have no members until the policies exist, and a data test checks that.
+**Why `indirect` exists.** These columns are still personal data under the GDPR, so calling them public was wrong:
+
+- **Quasi-identifiers:** gender, city and birth year. Each fits many people, but together they can fit one.
+- **Pseudonyms:** the IDs and keys of customers, policies, claims and payments. Whoever has the source system can find the person.
+
+They are tagged but not masked: gold needs the first group for analysis, and without the second no table can be joined. The tag shows where they are, for a privacy review, an erasure or a later mask. A row with such an ID is personal data as a whole, also its `public` columns.
+
+**Masks and row filters.** [policies.py](../../src/governance/policies.py) makes them, and the job `deploy_views` puts them in place after the tags.
+
+| Schema | Policies |
+|---|---|
+| `silver` | One mask for each of the four masked classes, and the row filter |
+| `gold` | The row filter. No column there needs a mask, and a unit test guards that |
+
+- **One tag value per mask.** Two masks that match the same column are refused. That is why `claim_events.loss_code` has its own class.
+- **The filter works on every table with the tag**, so in silver not only on `claim_events`, but also on `claim_status_versions` and `conversion_failures`.
+- **The functions are in `governance`,** where readers have no rights. The policies work anyway (tested).
+- **Not covered: the silver tables per entity.** `silver_readers` can read `general_customers` with masks, whatever their entity is. The row filter needs a column `entity`, which these tables do not have.
+
+**Grants.** Reading only, on two schemas. The groups still have no members.
 
 | Group, after `insurance_<target>_` | Schema | Will see |
 |---|---|---|
 | `life`, `syariah`, `general` | `gold` | Their own entity |
 | `all_entities` | `gold` | All entities |
-| `silver_readers` | `silver` | Masked personal data |
+| `silver_readers` | `silver` | Masked personal data. The shared tables only for the entity of a second group |
 
 - **The bundle holds the grants**, but not the groups, the governed tags and `USE CATALOG`: those belong to the account or to a catalog made by hand. [setup_access.py](../../scripts/setup_access.py) creates them, before the first deployment.
 
@@ -65,7 +87,7 @@ The [docs](https://docs.databricks.com/aws/en/data-governance/unity-catalog/abac
 | Question | Result |
 |---|---|
 | Does the pipeline still work, if it is exempt? | **Yes.** The change data feed works, and the materialized view stores real values |
-| And if it is not exempt? | **No.** The update failed, and the materialized view was **empty** afterwards: the filter removed every row |
+| And if it is not exempt? | **No.** The update failed, and the materialized view was **empty** afterwards: the filter removed every row. With the final filter, only the row of `Unknown` was left, and `check_gold` counts one row as empty |
 | Are new rows masked at once? | Yes |
 | Do tags and policies survive a full refresh? | Yes |
 | Does the filter work through a view or a metric view that we own? | **Yes.** The reader sees only their own entity |
@@ -84,7 +106,9 @@ The [docs](https://docs.databricks.com/aws/en/data-governance/unity-catalog/abac
 
 - **A removed tag counts within seconds.** So whoever may change tags, can open the data. That needs `ASSIGN` on the tag and `APPLY TAG` on the table: do not give both to readers.
 - **A new group can take minutes to count,** in our test up to about six. Until then the filter shows no rows, so it fails on the safe side.
-- Steps 5 to 7 of the script (two groups, full refresh, no exemption) ran once, before the last changes to the script. Steps 1 to 4 passed with its final version.
+- **All of this was repeated on 2026-12-28 with the final code** of `policies.py`, including the two-group, full-refresh and not-exempt tests: 33 of 33 checks as expected. The test had 15 tables, and the metastore count went from 451 to 466.
+
+**On the real silver and gold**, with `governance-test` in the groups `life` and `silver_readers` for some minutes: 21 of 21 checks. The reader saw only Life in every fact, KPI and shared table, only masked values in silver, lost no facts in a join, and could not open bronze, quarantine or governance. The next load, with the policies in place, kept the same number of rows in every gold table.
 
 ## Consequences
 
@@ -95,13 +119,11 @@ The [docs](https://docs.databricks.com/aws/en/data-governance/unity-catalog/abac
 
 ## To check while building
 
-- **Step 4, the policies:** run the two-group, full-refresh and not-exempt tests again with the final code. They ran only once, with an earlier version.
-- **Step 4, `silver.claim_events`:** `loss_code` must match only the mask that looks at the entity, and not also the general one for `sensitive`. Two masks on one column are refused.
 - Which events the audit log has for a changed grant, tag or policy, for the security alert. Less than half an hour after the test, only some of ours had arrived.
 - `VACUUM` on a table with a policy, before the erasure job.
 - Data Classification on Free Edition, and what it costs.
 
-## What the test cost
+## What the first test cost
 
 Estimated: 1.5 DBUs, without waiting time. Calculated: **about 4 DBUs**.
 

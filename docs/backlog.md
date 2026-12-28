@@ -26,19 +26,28 @@ Decisions and work that are planned but not started.
 
 All planned objectives, and the order in which we build them, are in the [exam coverage](exam-coverage.md). Agreed on how to build these:
 
-- **ABAC masks and row filters:** the design, and what to test again with the final code (two groups, full refresh, not exempt), are in [ADR 0009](adr/0009-access-and-masking.md#to-check-while-building). Only then add members to the groups. The service principal `governance-test` is still there for it, without a secret or rights. Delete it when the governance package is done.
-- **Loss code:** `loss_code` in the silver claims and in `claim_events` has the tag `sensitive`, except for General, and gets a column mask with the policies, because for health claims it is a diagnosis. Gold already leaves it out ([ADR 0006](adr/0006-gold.md), section 1).
+- **ABAC masks and row filters:** built ([ADR 0009](adr/0009-access-and-masking.md)). Not decided: the silver tables per entity have no row filter, so before `silver_readers` gets members, decide whether one entity may read the masked rows of another. The service principal `governance-test` is still there for it, without a secret or rights. Delete it when the governance package is done.
+- **Loss code:** `loss_code` in the silver claims and in `claim_events` has a column mask, except for General, because for health claims it is a diagnosis. Gold already leaves it out ([ADR 0006](adr/0006-gold.md), section 1).
 - **`ai_query`:** the generator must first add a claim description. Test it inside the pipeline before that. Tested by hand on 2026-12-27: it works on the SQL warehouse, and six invented claims were classified correctly.
   - `databricks-meta-llama-3-1-8b-instruct` is still listed, but is refused as deprecated.
   - With `failOnError => false`, the answer is in the field `result`, not `response`.
   - Models answer `Motor`, `motor` or `Motor.`: clean the answer, or use `ai_classify`, which returned exactly the given labels.
-- **Security alert:** the last part of the alert objective in exam §4, for example on a changed grant. Build it after the policies.
+- **Security alert:** the last part of the alert objective in exam §4, for example on a changed grant. The next step of the governance package.
 
 ## Cost
 
 Not decided:
 
 - **Let `check_dbus` (and `check_queries` after it) wait for `load`:** it now starts the warehouse at the beginning of the run, which then runs idle during the load. A shorter auto stop is not possible on Free Edition ([ADR 0008](adr/0008-daily-job.md#what-a-day-costs)), so this is the only way left to cut idle time in the job.
+
+## The limit of 500 tables
+
+Free Edition allows 500 tables in the metastore, and we cannot raise it. How it counts, and the rules: [ADR 0001](adr/0001-naming-convention.md#the-limit-of-500-tables). Prod adds 122. Ways to stay below it, in this order:
+
+- **Fewer test schemas on one day.** One run of the silver tests makes about 100 objects. Deploy to prod on a day without them.
+- **Remove `erasure_test`** after the VACUUM check: 16 fewer.
+- **Only if it is still too tight: one quarantine table** with the source as a column, instead of 19 per environment. That saves 36 per environment, but changes [ADR 0004](adr/0004-quarantine-and-snapshots.md), and a full refresh of one source is then no longer possible.
+- **A fourth entity** adds about 28 objects per environment, 16 of them in silver. Silver has 54 of its 100.
 
 ## Not possible on Free Edition
 

@@ -57,11 +57,10 @@ One catalog per environment, `insurance_dev` and `insurance_prod`, with the same
 | `silver` | `<entity>_<domain>`, `<entity>_<domain>_history`, `claim_events` ([ADR 0005](adr/0005-silver.md)) | Dev |
 | `silver` | `claim_status_versions`: every version of a claim with its status, from the change data feed of the claims histories ([ADR 0003](adr/0003-right-to-erasure.md), section 8) | Dev |
 | `silver` | `conversion_failures`: checked and failed values per table, column and day | Dev |
-| `gold` | `dim_date`, `dim_entity`, `dim_product`, `dim_customer`, `dim_policy`, `fact_premium`, `fact_premium_earned`, `fact_claims` ([ADR 0006](adr/0006-gold.md)). No row filters yet: keep the groups empty | Dev |
+| `gold` | `dim_date`, `dim_entity`, `dim_product`, `dim_customer`, `dim_policy`, `fact_premium`, `fact_premium_earned`, `fact_claims` ([ADR 0006](adr/0006-gold.md)) | Dev |
 | `gold` | `claim_status_history`: the same versions, without erased people | Dev |
 | `gold` | `kpi_claims_ratio`: sums per entity, product and month; `mv_claims_ratio`: metric view with the ratios | Dev |
-| `silver`, `gold` | Tags on personal data and on `entity`, and read rights for five groups without members ([ADR 0009](adr/0009-access-and-masking.md)) | Dev |
-| `silver`, `gold` | Column masks on personal data, and row filters per entity ([ADR 0009](adr/0009-access-and-masking.md)) | Tested, not built |
+| `silver`, `gold` | Tags on personal data and on `entity`, read rights for five groups without members, column masks in silver and row filters per entity ([ADR 0009](adr/0009-access-and-masking.md)) | Dev |
 
 ## Pipeline and jobs
 
@@ -69,7 +68,7 @@ One catalog per environment, `insurance_dev` and `insurance_prod`, with the same
 |---|---|
 | Pipeline `insurance_lakehouse` | One serverless, triggered pipeline for all layers |
 | Job `load_and_check` | The daily job: loads, checks and alerts, at 06:00 Jakarta time. Paused in dev |
-| Job `deploy_views` | Creates or changes the metric views ([ADR 0006](adr/0006-gold.md), section 7), then sets the tags of `governance.yml`. **Fails on a column without a class** ([ADR 0009](adr/0009-access-and-masking.md)) |
+| Job `deploy_views` | Creates or changes the metric views ([ADR 0006](adr/0006-gold.md), section 7), then the tags of `governance.yml`, then the masks and row filters. **Fails on a column without a class** ([ADR 0009](adr/0009-access-and-masking.md)) |
 
 ### The daily job
 
@@ -110,7 +109,7 @@ Emails go to whoever deploys, also when a run fails.
 | `src/<layer>/transformations/` | Tables and flows of `bronze`, `quality`, `silver` and `gold`. The pipeline loads only these folders, and nothing imports them |
 | `src/<layer>/*.py` | Helper modules of that layer, with unit tests. The docstring of each transformation names its helper |
 | `src/gold/metric_views/` | One YAML file per metric view, put in place by `src/gold/deploy_views.py` |
-| `src/governance/` | The class of every column, and the tags that follow from it. Used by `deploy_views` and the tests, not by the pipeline |
+| `src/governance/` | The class of every column, the tags that follow from it, and the masks and row filters. Used by `deploy_views` and the tests, not by the pipeline |
 | `src/common/` | `domains.py`, the only module that all layers share |
 | `src/explorations/` | Queries to run by hand, for example to debug. Never part of the pipeline |
 
@@ -157,7 +156,7 @@ databricks bundle run load_and_check -t dev
 - **By hand, once per environment:** create the catalog, then run `python scripts/setup_access.py --target dev` **before the first deployment**, because the bundle gives rights to its groups. Then `python scripts/setup_erasure.py --target dev`.
 - **Tests:** `pytest` runs without Databricks. `pytest -m data --target dev` checks the deployed tables and needs the generator's manifest.
 - **CI/CD** ([ADR 0007](adr/0007-ci-cd.md)): GitHub runs lint, unit tests, a search for secrets and `bundle validate` on each pull request. Run the data tests by hand before you open one. The log of `validate` only shows passed or failed, because it is public: run the command yourself to see an error. The prod deploy, started by hand, is *planned*.
-- **Access:** only the owner and the admins may use the SQL warehouse. Every other user or service principal needs `CAN_USE` explicitly ([ADR 0007](adr/0007-ci-cd.md)). On the data, only the groups of [ADR 0009](adr/0009-access-and-masking.md) have rights. They have no members until the policies exist.
+- **Access:** only the owner and the admins may use the SQL warehouse. Every other user or service principal needs `CAN_USE` explicitly ([ADR 0007](adr/0007-ci-cd.md)). On the data, only the groups of [ADR 0009](adr/0009-access-and-masking.md) have rights. They have no members yet. Whoever runs the pipeline must be `pipeline_identity` in [databricks.yml](../databricks.yml), or the masks change the stored data.
 - **After a change of the dependencies:** run `uv lock` and commit `uv.lock`, or the checks fail.
 
 ### Resetting the test data
@@ -203,6 +202,7 @@ Done once, on 2026-12-27, for the smaller claim amounts ([ADR 0006](adr/0006-gol
 | Five job tasks at the same time | The check per entity runs three at a time, beside two others ([ADR 0008](adr/0008-daily-job.md)) |
 | The SQL warehouse cannot be edited | Its auto stop stays at 10 minutes ([ADR 0008](adr/0008-daily-job.md#what-a-day-costs)) |
 | No price list in the system tables | Cost is reported in DBUs, not in money |
+| 500 tables in the metastore, 100 per schema | Prod fits beside dev, but not on a day with many test schemas: check the count first ([ADR 0001](adr/0001-naming-convention.md#the-limit-of-500-tables)) |
 | One workspace | Dev and prod are separated by catalog only ([ADR 0001](adr/0001-naming-convention.md)) |
 | No account console | GitHub logs in with a secret that expires, not with OIDC ([ADR 0007](adr/0007-ci-cd.md)) |
 | Default storage only | No external locations; old file versions in storage cannot be checked ([ADR 0003](adr/0003-right-to-erasure.md)) |
