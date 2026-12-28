@@ -81,6 +81,7 @@ Defined in [monitoring.yml](../resources/monitoring.yml). Why it works this way,
 | `all_days_loaded` | After that alert | If/Else: continues only when no day is waiting |
 | `check_claims_ratio` | Only when all days are loaded | Alert `claims_ratio`: email when the newest month of an entity is above `claims_ratio_limit`. A business signal |
 | `check_dbus` | At the start, needs no load | Alert `daily_dbus`: email when the whole workspace used more than `daily_dbu_limit` DBUs yesterday, without free Genie usage |
+| `check_queries` | After `check_dbus`, also when that failed | Alert `query_health`: email when a warehouse query took longer than `slow_query_seconds` yesterday, or more than `failed_query_limit` failed |
 
 Emails go to whoever deploys, also when a run fails.
 
@@ -90,6 +91,7 @@ Emails go to whoever deploys, also when a run fails.
 |---|---|
 | What is running, and which task failed? | `python scripts/report_runs.py` |
 | Cost per day, load and warehouse hour, run times, retries, and who read personal data | [monitoring.sql](../src/explorations/monitoring.sql), on the system tables. These are some hours behind |
+| What did Predictive Optimization do? Which queries were slow or failed? | [monitoring.sql](../src/explorations/monitoring.sql), queries 8 and 9 |
 | How many rows broke each quality rule? | [monitoring.sql](../src/explorations/monitoring.sql), query 4, on the event log of the pipeline |
 | Why did an update fail, or where is a row? | [How to debug](#how-to-debug) |
 

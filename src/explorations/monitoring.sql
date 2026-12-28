@@ -8,7 +8,7 @@
 -- System tables are made by Databricks and are read-only. They are some hours behind, so they are not
 -- meant to follow a run that is busy. For that, use the UI or scripts/report_runs.py.
 --
--- Exam §4: system tables (billing, lakeflow, access), pipeline event log. Exam §5: cost.
+-- Exam §4: system tables (billing, lakeflow, access, query), pipeline event log. Exam §5: cost.
 
 -- 1. DBUs per day and per job, pipeline or other product in the last 7 days, most expensive first.
 -- lakeflow.jobs and lakeflow.pipelines hold one row per change of the settings, so QUALIFY keeps the
@@ -124,3 +124,36 @@ busy_time AS (
     GROUP BY ALL)
 SELECT day, round(minutes_on) AS minutes_on, minutes_busy, round(minutes_on / 60 * 4, 1) AS dbus
 FROM on_time LEFT JOIN busy_time USING (day) ORDER BY day DESC;
+
+-- 8. What did Predictive Optimization do in the last 7 days, and what did it cost? It maintains managed
+-- tables by itself: ANALYZE (statistics), COMPACTION (small files), CLUSTERING and VACUUM.
+-- The operation decides which numbers operation_metrics has, so it is a map and not a set of columns.
+-- not_successful must be 0. The status then holds the reason, such as FAILED: TRANSACTION_CONFLICT_ERROR.
+-- Gotchas: the table can be 12 hours behind, and the DBUs per operation are an estimate, because several
+-- operations share compute. For what was really charged, use query 1.
+-- Exam §5: Predictive Optimization, managed tables.
+SELECT date(start_time) AS day, operation_type, schema_name,
+    count(*) AS operations, count(DISTINCT table_name) AS tables,
+    count_if(operation_status <> 'SUCCESSFUL') AS not_successful,
+    sum(coalesce(operation_metrics['number_of_compacted_files'],
+        operation_metrics['number_of_removed_files'])::BIGINT) AS files_replaced,
+    round(sum(usage_quantity), 2) AS estimated_dbus
+FROM system.storage.predictive_optimization_operations_history
+WHERE catalog_name = :catalog AND start_time >= current_date() - INTERVAL 7 DAYS
+GROUP BY ALL ORDER BY day DESC, estimated_dbus DESC;
+
+-- 9. Failed queries and the 20 slowest on the SQL warehouse in the last 7 days: the details behind the
+-- alert query_health. Search the statement ID in the query history to see the text and the profile.
+-- waiting_seconds: the warehouse was starting or full, so a faster query would not have helped.
+-- Gotcha: statement_text is <REDACTED> for most users. An error message can hold values from the data,
+-- so this shows only the error class: the part between the first brackets.
+-- Exam §4: query history. Exam §8: diagnosing slow queries.
+SELECT start_time, statement_id, client_application, statement_type, execution_status,
+    round(total_duration_ms / 1000, 1) AS seconds,
+    round((coalesce(waiting_for_compute_duration_ms, 0) + coalesce(waiting_at_capacity_duration_ms, 0))
+        / 1000, 1) AS waiting_seconds,
+    regexp_extract(error_message, '\\[([A-Z0-9_.]+)\\]', 1) AS error_class
+FROM system.query.history
+WHERE compute.type = 'WAREHOUSE' AND start_time >= current_date() - INTERVAL 7 DAYS
+QUALIFY execution_status = 'FAILED' OR row_number() OVER (ORDER BY total_duration_ms DESC) <= 20
+ORDER BY execution_status = 'FAILED' DESC, seconds DESC;

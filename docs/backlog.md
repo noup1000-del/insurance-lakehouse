@@ -38,7 +38,7 @@ All planned objectives, and the order in which we build them, are in the [exam c
 
 Not decided:
 
-- **Let `check_dbus` wait for `load`:** it now starts the warehouse at the beginning of the run, which then runs idle during the load. A shorter auto stop is not possible on Free Edition ([ADR 0008](adr/0008-daily-job.md#what-a-day-costs)), so this is the only way left to cut idle time in the job.
+- **Let `check_dbus` (and `check_queries` after it) wait for `load`:** it now starts the warehouse at the beginning of the run, which then runs idle during the load. A shorter auto stop is not possible on Free Edition ([ADR 0008](adr/0008-daily-job.md#what-a-day-costs)), so this is the only way left to cut idle time in the job.
 
 ## Known and accepted
 

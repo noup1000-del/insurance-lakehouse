@@ -16,7 +16,7 @@ flowchart LR
     waiting --> complete{"all_days_loaded?"}
     complete -->|yes| ratio["check_claims_ratio<br/>alert"]
     load --> ratio
-    dbus["check_dbus<br/>alert"]
+    dbus["check_dbus<br/>alert"] --> queries["check_queries<br/>alert"]
 ```
 
 It is defined in [monitoring.yml](../../resources/monitoring.yml).
@@ -30,10 +30,13 @@ It is defined in [monitoring.yml](../../resources/monitoring.yml).
 | A snapshot day waits | Email | Silver waits as designed ([ADR 0004](0004-quarantine-and-snapshots.md)) |
 | Claims ratio above `claims_ratio_limit` (100%) | Email | A signal for the business. The load is fine |
 | More DBUs yesterday than `daily_dbu_limit` (50), without free Genie usage | Email | A signal about cost |
+| Yesterday, a query on the warehouse took longer than `slow_query_seconds` (60), or more than `failed_query_limit` (10) failed | Email | A signal about the use of the warehouse |
 
 - **The claims ratio alert is not the 20–100% check** in the data tests. That one only tests whether the *generated* data is plausible. This one is for real use, where a bad month above 100% is possible and worth an email.
 - **It is left out while a snapshot day waits.** Life would then miss days that the others have, and the ratio could be wrong. The If/Else task reads the state of the first alert for this.
 - **An alert task succeeds, also when the alert is triggered.** So an alert never fails the load.
+- **The query alert (added 2026-12-28) leaves out the CLI**, which we use for tests: 9 of the 14 failed queries on 2026-12-27 came from it. It also leaves out pipelines and notebooks on serverless compute. The slowest warehouse query so far took 33 seconds, so 60 only catches something unusual.
+- **The query alert sends counts only.** The text of a query or an error message can contain personal data. Query 9 of [monitoring.sql](../../src/explorations/monitoring.sql) shows which queries they were.
 - **Not noticed:** a day on which no entity delivers anything. The check compares the entities with each other, not with the calendar, because the generated data ends on a fixed day.
 
 ## Decision 2: retries per task

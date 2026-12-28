@@ -67,6 +67,15 @@ variables:
     # Our choice. A normal day is about 2, a day of building and testing in dev 30 to 96. What those
     # days consist of: ADR 0008, "What a day costs". Free Genie usage does not count.
     default: "50"
+  slow_query_seconds:
+    description: A query on the SQL warehouse that takes longer than this counts as slow
+    # Our choice. The slowest on 2026-12-26 to 28 took 33 seconds, and that one built a test table.
+    default: "60"
+  failed_query_limit:
+    description: Send an email when more queries than this failed on the SQL warehouse on the day before
+    # Our choice. A typing mistake in the SQL editor also counts, so 0 would send an email on every day
+    # that someone works. 2026-12-27, a busy development day, had 5.
+    default: "10"
 
 experimental:
   # Dev has its own catalog, so schemas need no dev_<user>_ prefix (ADR 0001).
