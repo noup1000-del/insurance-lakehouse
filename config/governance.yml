@@ -1,0 +1,100 @@
+# Who may see what in silver and gold: the class of every column, and the groups (ADR 0009).
+#
+# Place in the flow: beside silver and gold. src/governance/deploy_tags.py turns the classes into tags,
+# and the policies (step 4, planned) turn the tags into masks and filters.
+#
+# Deny by default: EVERY column of EVERY table must be in this file. A new column that is not, makes
+# deploy_tags and the tests fail. A forgotten tag would show the data to every reader without an error.
+#
+# The classes:
+#   pii        identifies a person directly. Masked for readers of silver, and never in gold
+#   sensitive  says something private about a person, such as a diagnosis. Masked too
+#   public     needs no mask for someone with rights on the table. It does NOT mean public to the world
+#
+# Our choice, to confirm with the privacy officer: gender, city and birth year are public here. They do
+# not identify a person on their own, but together with other columns they can. Gold needs them for
+# analysis (ADR 0006). IDs such as customer_id are public too: without them, tables cannot be joined.
+#
+# Exam §6: PII detection, ABAC. Exam §7: tags.
+
+tags:
+  # Governed tags: account-wide, with a fixed list of values. scripts/setup_access.py creates them.
+  data_class: [pii, sensitive]   # public columns get no tag: there is nothing to do for them
+  row_scope: [entity]            # the column that a row filter looks at
+
+# {entity} stands for every entity in domains.yml, and each of those tables has the same columns in
+# <name>_history. A table with its own name adds to the pattern, or overrules it.
+tables:
+  silver:
+    "{entity}_customers":
+      pii: [customer_name, national_id, birth_date, email, phone]
+      public: [customer_id, gender, city, status, updated_at]
+    life_customers:
+      public: [loyalty_tier]
+    "{entity}_policies":
+      public: [policy_id, customer_id, product, status, start_date, end_date, sum_insured, premium_amount,
+        updated_at]
+    life_policies:
+      public: [fund_code]
+    syariah_policies:
+      public: [tabarru_flag]
+    general_policies:
+      pii: [vehicle_plate, property_address]
+    "{entity}_claims":
+      sensitive: [loss_code]   # a diagnosis
+      public: [claim_id, policy_id, loss_date, reported_date, status, claimed_amount, approved_amount,
+        updated_at]
+    general_claims:
+      public: [loss_code]   # overrules the pattern: here it is a cause of loss, such as FLOOD
+    "{entity}_payments":
+      public: [payment_id, policy_id, due_date, paid_date, amount, method, status, updated_at]
+    claim_events:
+      sensitive: [loss_code]   # all entities in one table, so the mask must look at the row (step 4)
+      public: [entity, event_id, event_type, event_ts, claim_id, policy_id, loss_date, claimed_amount,
+        approved_amount]
+    claim_status_versions:
+      public: [entity, claim_id, policy_id, status, status_from, status_to]
+    conversion_failures:   # names and counts, no values
+      public: [entity, domain, day, column_name, checked_rows, failed_rows]
+  gold:
+    dim_date:
+      public: [date_key, date, year, quarter, month, month_start, month_name, day_name, is_weekend]
+    dim_entity:
+      public: [entity_key, entity, entity_name, business]
+    dim_product:
+      public: [product_key, entity, product, product_name, assumed_payment_frequency]
+    dim_customer:
+      public: [customer_key, entity, customer_id, gender, birth_year, city, status, valid_from, valid_to,
+        recorded_from, is_current]
+    dim_policy:
+      public: [policy_key, entity, policy_id, customer_id, product, status, start_date, end_date,
+        sum_insured, premium_amount, valid_from, valid_to, recorded_from, is_current]
+    fact_premium:
+      public: [payment_key, entity, entity_key, policy_key, customer_key, product_key, policy_id,
+        payment_id, due_date_key, paid_date_key, status, method, billed_amount, collected_amount]
+    fact_premium_earned:
+      public: [premium_earned_key, entity, entity_key, policy_key, customer_key, product_key, policy_id,
+        month_key, covered_days, earned_amount]
+    fact_claims:
+      public: [claim_key, entity, entity_key, policy_key, customer_key, product_key, policy_id, claim_id,
+        loss_date_key, reported_date_key, decided_date_key, paid_date_key, status, claimed_amount,
+        approved_amount, incurred_amount, paid_amount, handling_days]
+    claim_status_history:
+      public: [entity, claim_id, policy_id, status, status_from, status_to]
+    kpi_claims_ratio:
+      public: [entity_key, product_key, month_key, entity, product, incurred_amount, earned_amount,
+        paid_amount, collected_amount]
+    mv_claims_ratio:
+      public: [entity, product, month, quarter, year, incurred, earned, paid, collected, claims_ratio,
+        paid_ratio]
+
+# Every gold table needs a column `entity`, or the row filter cannot protect it. The exceptions:
+gold_without_entity: [dim_date]
+
+# Groups, one set per environment: insurance_dev_life and so on. scripts/setup_access.py creates them,
+# and resources/unity_catalog.yml gives them rights. {entity} is one group per entity.
+# No members until the policies of step 4 exist: a data test checks that.
+groups:
+  "{entity}": Analysts of one entity. Gold, only their own rows
+  all_entities: Leadership. Gold, all entities
+  silver_readers: Analysts of detail data. Silver, with masks

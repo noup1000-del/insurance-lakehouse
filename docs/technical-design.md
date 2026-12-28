@@ -52,13 +52,15 @@ One catalog per environment, `insurance_dev` and `insurance_prod`, with the same
 | `bronze` | `raw_events`: every row, payload as `VARIANT` ([ADR 0002](adr/0002-multiplex-bronze.md)) | Dev |
 | `bronze` | `checked_events`: the same rows with the rules they broke; `snapshot_days`: accepted or refused days ([ADR 0004](adr/0004-quarantine-and-snapshots.md)) | Dev |
 | `quarantine` | `<entity>_<domain>`, and `unknown_source` for unexpected folders | Dev |
+| `governance` | `gold_sizes`: rows per gold table after each load ([ADR 0008](adr/0008-daily-job.md)) | Dev |
 | `governance` | `erasure_log`: who must stay erased, no access for users ([ADR 0003](adr/0003-right-to-erasure.md)) | Dev, empty |
 | `silver` | `<entity>_<domain>`, `<entity>_<domain>_history`, `claim_events` ([ADR 0005](adr/0005-silver.md)) | Dev |
 | `silver` | `claim_status_versions`: every version of a claim with its status, from the change data feed of the claims histories ([ADR 0003](adr/0003-right-to-erasure.md), section 8) | Dev |
 | `silver` | `conversion_failures`: checked and failed values per table, column and day | Dev |
-| `gold` | `dim_date`, `dim_entity`, `dim_product`, `dim_customer`, `dim_policy`, `fact_premium`, `fact_premium_earned`, `fact_claims` ([ADR 0006](adr/0006-gold.md)). No row filters yet: do not grant access | Dev |
+| `gold` | `dim_date`, `dim_entity`, `dim_product`, `dim_customer`, `dim_policy`, `fact_premium`, `fact_premium_earned`, `fact_claims` ([ADR 0006](adr/0006-gold.md)). No row filters yet: keep the groups empty | Dev |
 | `gold` | `claim_status_history`: the same versions, without erased people | Dev |
 | `gold` | `kpi_claims_ratio`: sums per entity, product and month; `mv_claims_ratio`: metric view with the ratios | Dev |
+| `silver`, `gold` | Tags on personal data and on `entity`, and read rights for five groups without members ([ADR 0009](adr/0009-access-and-masking.md)) | Dev |
 | `silver`, `gold` | Column masks on personal data, and row filters per entity ([ADR 0009](adr/0009-access-and-masking.md)) | Tested, not built |
 
 ## Pipeline and jobs
@@ -67,7 +69,7 @@ One catalog per environment, `insurance_dev` and `insurance_prod`, with the same
 |---|---|
 | Pipeline `insurance_lakehouse` | One serverless, triggered pipeline for all layers |
 | Job `load_and_check` | The daily job: loads, checks and alerts, at 06:00 Jakarta time. Paused in dev |
-| Job `deploy_views` | Creates or changes the metric views. Run it after a deployment ([ADR 0006](adr/0006-gold.md), section 7) |
+| Job `deploy_views` | Creates or changes the metric views ([ADR 0006](adr/0006-gold.md), section 7), then sets the tags of `governance.yml`. **Fails on a column without a class** ([ADR 0009](adr/0009-access-and-masking.md)) |
 
 ### The daily job
 
@@ -77,6 +79,7 @@ Defined in [monitoring.yml](../resources/monitoring.yml). Why it works this way,
 |---|---|---|
 | `load` | First | One update of the pipeline, in standard performance mode. One retry |
 | `check_entities` | After `load`, once per entity | [check_entity.py](../src/silver/check_entity.py) **fails the run** when keys are lost or added, or when an entity is behind the others |
+| `check_gold` | After `load`, also when that failed | [check_sizes.py](../src/gold/check_sizes.py) **fails the run** when a gold table is empty or more than `max_gold_drop_percent` smaller |
 | `check_waiting_snapshots` | After `load`, also when that failed | Alert `waiting_snapshots`: email when a snapshot day was refused |
 | `all_days_loaded` | After that alert | If/Else: continues only when no day is waiting |
 | `check_claims_ratio` | Only when all days are loaded | Alert `claims_ratio`: email when the newest month of an entity is above `claims_ratio_limit`. A business signal |
@@ -107,6 +110,7 @@ Emails go to whoever deploys, also when a run fails.
 | `src/<layer>/transformations/` | Tables and flows of `bronze`, `quality`, `silver` and `gold`. The pipeline loads only these folders, and nothing imports them |
 | `src/<layer>/*.py` | Helper modules of that layer, with unit tests. The docstring of each transformation names its helper |
 | `src/gold/metric_views/` | One YAML file per metric view, put in place by `src/gold/deploy_views.py` |
+| `src/governance/` | The class of every column, and the tags that follow from it. Used by `deploy_views` and the tests, not by the pipeline |
 | `src/common/` | `domains.py`, the only module that all layers share |
 | `src/explorations/` | Queries to run by hand, for example to debug. Never part of the pipeline |
 
@@ -121,6 +125,7 @@ The order of the data is bronze, quality, silver, gold. Databricks derives it fr
 | `code_mappings.yml` | Source codes and their standard meaning |
 | `silver.yml` | Silver columns, types and history, which tables are built (`enabled`), and the event feeds |
 | `gold.yml` | Calendar, names of entities and products, columns of the dimensions, first month of the earned premium and the KPIs. **`assumed_payment_frequency` is an assumption**, not source data |
+| `governance.yml` | The class of every column in silver and gold, the governed tags and the groups |
 | `generator.yml`, `sources.yml`, `faults.yml` | The synthetic data and its injected faults |
 
 ## Deployment
@@ -138,7 +143,7 @@ databricks bundle deploy -t dev
 databricks bundle run load_and_check -t dev
 ```
 
-- **In a new environment**, first run the pipeline `insurance_lakehouse` and then `deploy_views`. The metric view needs the facts, and the job needs the metric view. Later, `deploy_views` is only needed when a file in `metric_views/` or `first_month` has changed.
+- **In a new environment**, first run the pipeline `insurance_lakehouse` and then `deploy_views`. The metric view needs the facts, and the job needs the metric view. Later, `deploy_views` is needed when a table or column is new, or when `governance.yml`, a file in `metric_views/` or `first_month` has changed. Load first: only a column that exists can get a tag.
 - **Deploying from a Databricks terminal:** run `unset DATABRICKS_CLUSTER_ID` first. In dev, the bundle otherwise moves the task of `deploy_views` from serverless to that cluster.
 - **After a change in `silver.yml` or `gap_days`:** run `python scripts/generate_snapshot_sql.py` and commit the SQL. A unit test fails if you forget.
 - **After a change in `quality_rules.yml`:** old rows keep their old result until `checked_events` is fully refreshed. Always do that **together with all quarantine tables**, in one update:
@@ -149,10 +154,10 @@ databricks bundle run load_and_check -t dev
 
   Quarantine reads `checked_events` as a stream with `skipChangeCommits`. Without its own full refresh it does not fail, but silently gets every rejected row twice. Silver reads the same rows again too, but AUTO CDC recognises them.
 - **After a change of the generator's settings:** see [Resetting the test data](#resetting-the-test-data).
-- **By hand, once per environment:** create the catalog, then run `python scripts/setup_erasure.py --target dev`.
+- **By hand, once per environment:** create the catalog, then run `python scripts/setup_access.py --target dev` **before the first deployment**, because the bundle gives rights to its groups. Then `python scripts/setup_erasure.py --target dev`.
 - **Tests:** `pytest` runs without Databricks. `pytest -m data --target dev` checks the deployed tables and needs the generator's manifest.
 - **CI/CD** ([ADR 0007](adr/0007-ci-cd.md)): GitHub runs lint, unit tests, a search for secrets and `bundle validate` on each pull request. Run the data tests by hand before you open one. The log of `validate` only shows passed or failed, because it is public: run the command yourself to see an error. The prod deploy, started by hand, is *planned*.
-- **Access:** only the owner and the admins may use the SQL warehouse. Every other user or service principal needs `CAN_USE` explicitly ([ADR 0007](adr/0007-ci-cd.md)). Nobody else has rights on the catalogs yet.
+- **Access:** only the owner and the admins may use the SQL warehouse. Every other user or service principal needs `CAN_USE` explicitly ([ADR 0007](adr/0007-ci-cd.md)). On the data, only the groups of [ADR 0009](adr/0009-access-and-masking.md) have rights. They have no members until the policies exist.
 - **After a change of the dependencies:** run `uv lock` and commit `uv.lock`, or the checks fail.
 
 ### Resetting the test data
@@ -195,7 +200,7 @@ Done once, on 2026-12-27, for the smaller claim amounts ([ADR 0006](adr/0006-gol
 |---|---|
 | Serverless only, with a daily quota | Small data set, triggered runs |
 | One active pipeline per type | All layers in one pipeline ([ADR 0002](adr/0002-multiplex-bronze.md)) |
-| Five job tasks at the same time | The check per entity runs three at a time ([ADR 0008](adr/0008-daily-job.md)) |
+| Five job tasks at the same time | The check per entity runs three at a time, beside two others ([ADR 0008](adr/0008-daily-job.md)) |
 | The SQL warehouse cannot be edited | Its auto stop stays at 10 minutes ([ADR 0008](adr/0008-daily-job.md#what-a-day-costs)) |
 | No price list in the system tables | Cost is reported in DBUs, not in money |
 | One workspace | Dev and prod are separated by catalog only ([ADR 0001](adr/0001-naming-convention.md)) |

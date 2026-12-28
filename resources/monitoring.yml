@@ -3,17 +3,19 @@
 # Place in the flow: it starts landing -> bronze -> quality gate -> silver -> gold, and then checks.
 #
 #   load --+--> check_entities (For Each: life, syariah, general)
+#          +--> check_gold
 #          +--> check_waiting_snapshots --> all_days_loaded? --yes--> check_claims_ratio
 #   check_dbus --> check_queries (need no load)
 #
 # Steps:
 # 1. `load` runs one update of the pipeline.
 # 2. `check_entities` runs one check per entity: nothing lost on the way to silver, nothing missing.
-# 3. `check_waiting_snapshots` sends an email when silver waits for a snapshot that was refused.
-# 4. `all_days_loaded` reads the result of that alert. Only without a waiting day, ...
-# 5. ... `check_claims_ratio` compares the claims ratio with the limit of the business.
-# 6. `check_dbus` compares the compute use of yesterday with a limit.
-# 7. `check_queries` does the same for slow and failed queries on the SQL warehouse.
+# 3. `check_gold` fails when a gold table is empty or suddenly much smaller.
+# 4. `check_waiting_snapshots` sends an email when silver waits for a snapshot that was refused.
+# 5. `all_days_loaded` reads the result of that alert. Only without a waiting day, ...
+# 6. ... `check_claims_ratio` compares the claims ratio with the limit of the business.
+# 7. `check_dbus` compares the compute use of yesterday with a limit.
+# 8. `check_queries` does the same for slow and failed queries on the SQL warehouse.
 #
 # Gotcha: an alert task succeeds, also when its alert is triggered. It only fails when the query fails.
 # So an alert never fails the load, and a task that must react to it reads `alert_state`.
@@ -51,6 +53,11 @@ resources:
           default: '["life", "syariah", "general"]'
         - name: max_days_behind   # an entity may be this many days behind the others
           default: "0"
+        # A gold table may lose this part of its rows compared with the last accepted run. Our choice: the
+        # tables only grow, and an erasure removes a few people. For a real, larger drop: run it with
+        # 100. An empty table always fails.
+        - name: max_gold_drop_percent
+          default: "10"
       tasks:
         - task_key: load
           pipeline_task:
@@ -95,6 +102,27 @@ resources:
               # serverless also retries by itself. They must be on this inner task.
               max_retries: 0
               disable_auto_optimization: true
+
+        - task_key: check_gold
+          depends_on:
+            - task_key: load
+          # Also after a failed load: that can leave a table empty too, and then this names the table.
+          run_if: ALL_DONE
+          environment_key: default
+          spark_python_task:
+            python_file: ../src/gold/check_sizes.py
+            parameters:
+              - --catalog
+              - ${var.catalog}
+              - --gold-schema
+              - ${resources.schemas.gold.name}
+              - --governance-schema
+              - ${resources.schemas.governance.name}
+              - --max-drop-percent
+              - "{{job.parameters.max_gold_drop_percent}}"
+          # No retries, for the same reason as in check_entity
+          max_retries: 0
+          disable_auto_optimization: true
 
         - task_key: check_waiting_snapshots
           # Without this, both tasks would start together and the check would see the previous load.

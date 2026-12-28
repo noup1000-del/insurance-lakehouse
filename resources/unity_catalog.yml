@@ -6,7 +6,15 @@
 # The order in the file does not matter. The bundle creates a resource first when another one refers
 # to it with ${resources...}.
 #
-# Exam §7: Unity Catalog hierarchy, inherited privileges, comments.
+# Grants (ADR 0009): only groups, only on silver and gold, and only to read. The other schemas have no
+# grants on purpose: they hold raw or rejected rows, or control tables.
+# - USE_SCHEMA lets a group into the schema, SELECT lets it read. Both are inherited by every table in
+#   it, also by tables that are made later. USE_CATALOG comes from scripts/setup_access.py.
+# - The groups must exist before a deployment, or it fails. The same script creates them.
+# - Gotcha: until the policies of step 4 exist, every member would see all rows, unmasked. So the
+#   groups have no members yet, and a data test checks that.
+#
+# Exam §6: least privilege. Exam §7: Unity Catalog hierarchy, inherited privileges, comments.
 resources:
   schemas:
     landing:
@@ -23,6 +31,9 @@ resources:
       name: ${var.silver_schema}
       catalog_name: ${var.catalog}
       comment: Typed, deduplicated and historised tables per entity and domain
+      grants:
+        - principal: ${var.group_prefix}_silver_readers
+          privileges: [USE_SCHEMA, SELECT]
     quarantine:
       name: ${var.quarantine_schema}
       catalog_name: ${var.catalog}
@@ -31,6 +42,16 @@ resources:
       name: ${var.gold_schema}
       catalog_name: ${var.catalog}
       comment: Star schema and KPIs, consolidated across entities
+      # One group per entity: they get the same rights here, and the row filter will make the difference.
+      grants:
+        - principal: ${var.group_prefix}_life
+          privileges: [USE_SCHEMA, SELECT]
+        - principal: ${var.group_prefix}_syariah
+          privileges: [USE_SCHEMA, SELECT]
+        - principal: ${var.group_prefix}_general
+          privileges: [USE_SCHEMA, SELECT]
+        - principal: ${var.group_prefix}_all_entities
+          privileges: [USE_SCHEMA, SELECT]
     governance:
       name: ${var.governance_schema}
       catalog_name: ${var.catalog}

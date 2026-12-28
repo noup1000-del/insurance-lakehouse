@@ -1,11 +1,17 @@
-# The job that creates or changes the metric views of gold (ADR 0006).
+# The job for what a bundle has no resource type for: the metric views of gold (ADR 0006), and the tags
+# on the columns of silver and gold (ADR 0009).
 #
-# Place in the flow: facts and dimensions -> metric views. A bundle has no resource type for a metric
-# view, and the pipeline does not create them. So a job does it.
+# Place in the flow: silver and gold -> metric views -> tags.
+#
+# Steps:
+# 1. `metric_views` creates or changes the metric views.
+# 2. `column_tags` puts the tags of config/governance.yml on the columns. It fails when a column has no
+#    class there.
 #
 # Run it after a deployment: databricks bundle run deploy_views -t dev
 # It is separate from load_and_check, because a definition changes with a deployment and not with a
-# load. The view itself stores no data, so it always shows the latest load.
+# load. The view itself stores no data, so it always shows the latest load. After a change of a table, first
+# load the data: a new column can only get its tag when it exists.
 #
 # Exam §8: bundle resources. Exam §1: Lakeflow Jobs (Python script task on serverless).
 resources:
@@ -28,6 +34,26 @@ resources:
               - ${var.catalog}
               - --gold-schema
               - ${resources.schemas.gold.name}
+        - task_key: column_tags
+          # The metric views have columns too, and those must also have a class.
+          depends_on:
+            - task_key: metric_views
+          environment_key: default
+          spark_python_task:
+            python_file: ../src/governance/deploy_tags.py
+            parameters:
+              - --root
+              - ${workspace.file_path}
+              - --catalog
+              - ${var.catalog}
+              - --silver-schema
+              - ${resources.schemas.silver.name}
+              - --gold-schema
+              - ${resources.schemas.gold.name}
+          # No retries: a column without a class still has none the second time. Both settings are needed,
+          # because serverless also retries by itself.
+          max_retries: 0
+          disable_auto_optimization: true
       environments:
         - environment_key: default
           spec:

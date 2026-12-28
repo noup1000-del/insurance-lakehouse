@@ -45,6 +45,9 @@ variables:
   governance_schema:
     description: Schema for restricted control tables, such as the erasure log
     default: governance
+  group_prefix:
+    description: Start of the names of the groups that get access, such as insurance_dev_life (ADR 0009)
+    default: insurance_${bundle.target}   # groups are account-wide, so dev and prod need their own
   secret_scope:
     description: Secret scope with the key for the hashes in the erasure log (ADR 0003)
     default: insurance-${bundle.target}   # one per environment, so dev can never match prod hashes

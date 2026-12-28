@@ -20,19 +20,19 @@ Decisions and work that are planned but not started.
 
 - **Rotate the service principal secrets** ([ADR 0007](adr/0007-ci-cd.md)). Write the expiry date of each secret here when it is created, and replace it at least two weeks earlier: create a new one, store it in GitHub, run the workflow, and only then delete the old one. `ci-validate`: expires on **2027-06-25**, so replace it before 2027-06-11. `prod-deploy`: not created yet. Databricks also [deletes a secret that is not used for 90 days](https://docs.databricks.com/aws/en/dev-tools/auth/oauth-m2m), so after a quiet period the login can fail earlier.
 - **Narrower scope for the secret of `ci-validate`:** probably only `workspace`. The CLI must then ask for that scope through a profile. Test it before the next rotation, because the scope of a secret cannot be changed.
-- **First prod deploy:** after the VACUUM check, with the three preparations of ADR 0007, decision 3.
+- **First prod deploy:** after the VACUUM check, with the three preparations of ADR 0007, decision 3. Run `python scripts/setup_access.py --target prod` first: without the groups, the deployment fails.
 
 ## Agreed for the exam objectives
 
 All planned objectives, and the order in which we build them, are in the [exam coverage](exam-coverage.md). Agreed on how to build these:
 
-- **ABAC masks and row filters:** the design and the test results are in [ADR 0009](adr/0009-access-and-masking.md). The service principal `governance-test` is still there for it, without a secret or rights. Delete it when the governance package is done.
-- **Loss code:** `loss_code` in the silver claims and in `claim_events` is a candidate for a column mask, because for health claims it is a diagnosis. Gold already leaves it out ([ADR 0006](adr/0006-gold.md), section 1).
+- **ABAC masks and row filters:** the design, and what to test again with the final code (two groups, full refresh, not exempt), are in [ADR 0009](adr/0009-access-and-masking.md#to-check-while-building). Only then add members to the groups. The service principal `governance-test` is still there for it, without a secret or rights. Delete it when the governance package is done.
+- **Loss code:** `loss_code` in the silver claims and in `claim_events` has the tag `sensitive`, except for General, and gets a column mask with the policies, because for health claims it is a diagnosis. Gold already leaves it out ([ADR 0006](adr/0006-gold.md), section 1).
 - **`ai_query`:** the generator must first add a claim description. Test it inside the pipeline before that. Tested by hand on 2026-12-27: it works on the SQL warehouse, and six invented claims were classified correctly.
   - `databricks-meta-llama-3-1-8b-instruct` is still listed, but is refused as deprecated.
   - With `failOnError => false`, the answer is in the field `result`, not `response`.
   - Models answer `Motor`, `motor` or `Motor.`: clean the answer, or use `ai_classify`, which returned exactly the given labels.
-- **Security alert:** the last part of the alert objective in exam §4, for example on a changed grant. Build it with the grants of the governance package.
+- **Security alert:** the last part of the alert objective in exam §4, for example on a changed grant. Build it after the policies.
 
 ## Cost
 

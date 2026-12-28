@@ -12,6 +12,7 @@ The pipeline loaded all layers, but someone had to start it, and only a refused 
 ```mermaid
 flowchart LR
     load --> entities["check_entities<br/>For Each entity"]
+    load --> sizes["check_gold"]
     load --> waiting["check_waiting_snapshots<br/>alert"]
     waiting --> complete{"all_days_loaded?"}
     complete -->|yes| ratio["check_claims_ratio<br/>alert"]
@@ -27,12 +28,16 @@ It is defined in [monitoring.yml](../../resources/monitoring.yml).
 |---|---|---|
 | Keys lost or added between the gate and silver | Fails | The load is wrong |
 | An entity is behind the others | Fails | A delivery is missing. The gate cannot see that: it only checks rows that arrived |
+| A gold table is empty, or lost more than `max_gold_drop_percent` (10%) of its rows | Fails | A lost exemption from the row filters empties gold without an error ([ADR 0009](0009-access-and-masking.md)) |
 | A snapshot day waits | Email | Silver waits as designed ([ADR 0004](0004-quarantine-and-snapshots.md)) |
 | Claims ratio above `claims_ratio_limit` (100%) | Email | A signal for the business. The load is fine |
 | More DBUs yesterday than `daily_dbu_limit` (50), without free Genie usage | Email | A signal about cost |
 | Yesterday, a query on the warehouse took longer than `slow_query_seconds` (60), or more than `failed_query_limit` (10) failed | Email | A signal about the use of the warehouse |
 
 - **The claims ratio alert is not the 20–100% check** in the data tests. That one only tests whether the *generated* data is plausible. This one is for real use, where a bad month above 100% is possible and worth an email.
+- **The size check (added 2026-12-28) compares with the last accepted run**, not simply the previous one. Otherwise a second bad run would compare empty with empty, and pass. It also runs after a failed load. The counts are in `governance.gold_sizes`.
+- **10% is our choice.** Gold only grows, except for an erasure. For a real drop, or a table removed on purpose, run the job once with `max_gold_drop_percent=100`. An empty table is never accepted.
+- **It does not notice** a slow loss of less than 10% per run, or wrong values in the right number of rows.
 - **It is left out while a snapshot day waits.** Life would then miss days that the others have, and the ratio could be wrong. The If/Else task reads the state of the first alert for this.
 - **An alert task succeeds, also when the alert is triggered.** So an alert never fails the load.
 - **The query alert (added 2026-12-28) leaves out the CLI**, which we use for tests: 9 of the 14 failed queries on 2026-12-27 came from it. It also leaves out pipelines and notebooks on serverless compute. The slowest warehouse query so far took 33 seconds, so 60 only catches something unusual.
@@ -45,7 +50,7 @@ It is defined in [monitoring.yml](../../resources/monitoring.yml).
 |---|---|---|
 | `load` | 1, at least 5 minutes after the start of the first try | A temporary serverless problem, or another update that is still running. Trying again is safe: checkpoints remember what was loaded |
 | Update inside `load` | 1 (`pipelines.numUpdateRetryAttempts`) | See below. The default is 5 |
-| `check_entities` | 0, with `disable_auto_optimization` | The same data gives the same answer |
+| `check_entities`, `check_gold` | 0, with `disable_auto_optimization` | The same data gives the same answer |
 | Alerts and If/Else | Not set | An alert that cannot run is a failure we want to see |
 
 **Two kinds of retry multiply.** The [docs](https://docs.databricks.com/aws/en/ldp/properties) describe the retries of an update as meant for errors that can be temporary. In our test, a missing table was also tried again five times. With one retry of the task, a mistake in the code would have cost 12 updates. Now it costs at most 4.
@@ -90,6 +95,7 @@ Tested on 2026-12-27 with the real code in separate schemas, which are removed a
 | Half a Life snapshot, and a General delivery missing | Only the check of General fails; the claims ratio is left out |
 | Limit of the claims ratio at 0 | Alert `TRIGGERED`, task succeeds |
 | Wrong value for `entities`, then a repair with the right one | The run succeeds. The load does not run again, all three checks do |
+| Size check, 2026-12-28, small tables in a temporary schema | 5% fewer rows passes. Half the rows fails, also the second time, and passes with the limit at 100. An empty table fails even then |
 | A table that the load needs is gone | 4 updates, then the run fails. The check of the entities does not start |
 
 ## Consequences
