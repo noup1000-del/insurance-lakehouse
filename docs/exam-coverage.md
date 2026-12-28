@@ -26,8 +26,8 @@ All 45 objectives of the guide have a row below. Check two weeks before the exam
 | §6 | 8% | 0 | 3 | 2 | 0 | 0 |
 | §7 | 5% | 0 | 1 | 1 | 0 | 0 |
 | §8 | 10% | 2 | 1 | 0 | 1 | 0 |
-| §9 | 5% | 1 | 1 | 0 | 0 | 0 |
-| **Total** | 100% | **24** | **9** | **6** | **5** | **1** |
+| §9 | 5% | 2 | 0 | 0 | 0 | 0 |
+| **Total** | 100% | **25** | **8** | **6** | **5** | **1** |
 
 ## Order of work
 
@@ -36,7 +36,7 @@ Every open objective that Free Edition can run belongs to one package. We build 
 | Package | Objectives | Count | Waits for |
 |---|---|---|---|
 | 1. Daily job and monitoring | Done | 0 | - |
-| 2. Cost and performance, on dev data | Left: Iceberg (§9) | 1 | - |
+| 2. Cost and performance, on dev data | Done | 0 | - |
 | 3. Governance | All of §6 and §7; the security alert of §4 | 8 | The erasure job waits for the VACUUM check |
 | 4. Prod deploy | §8 CI/CD and Git folders | 1 | The VACUUM check, from 2027-01-02 |
 | 5. Silver and gold extras | §1 test functions; §3 AI functions | 2 | - |
@@ -78,7 +78,7 @@ Details the guide asks for that a row below does not show yet. They do not chang
 
 | Objective | Implemented in | Proven by | Status |
 |---|---|---|---|
-| File formats and message buses | [raw_events.py](../src/bronze/transformations/raw_events.py) → `json_flow`, `create_csv_flow`. To do: `exercises/file-formats` (Delta, Parquet, Iceberg, binary). Study: message buses *(check)* | [test_bronze_faults](../tests/data/test_bronze_faults.py) → `test_bronze_has_exactly_the_injected_faults` | partly |
+| File formats and message buses | [raw_events.py](../src/bronze/transformations/raw_events.py) → `json_flow`, `create_csv_flow`. Iceberg: [iceberg.md](../exercises/table-layout/iceberg.md). To do: `exercises/file-formats` (Parquet, binary). Study: message buses *(check)* | [test_bronze_faults](../tests/data/test_bronze_faults.py) → `test_bronze_has_exactly_the_injected_faults` | partly |
 | Incremental CDC into Delta or Iceberg | [entity_tables.py](../src/silver/transformations/entity_tables.py) → `create_cdc_tables` | [test_silver_tables](../tests/data/test_silver_tables.py) → `test_current_rows_equal_the_clean_state` | covered |
 | Database CDC with Lakeflow Connect | Needs classic compute: [study note](../exercises/study-notes.md) | – | not possible |
 | OpenSharing (D2D and Databricks-to-Open) and Clean Rooms | To do: share gold totals with a reinsurer *(check: sharing outside the account is off)*. Clean Rooms: [study note](../exercises/study-notes.md) | – | planned |
@@ -144,5 +144,5 @@ Details the guide asks for that a row below does not show yet. They do not chang
 
 | Objective | Implemented in | Proven by | Status |
 |---|---|---|---|
-| Table layout, clustering, compaction, for Delta and Iceberg | [run_exercise.py](../exercises/table-layout/run_exercise.py) → `build`, `compare_layouts` (Delta). To do: Iceberg | [Results](../exercises/table-layout/README.md#results-2026-12-28) | partly |
+| Table layout, clustering, compaction, for Delta and Iceberg | [run_exercise.py](../exercises/table-layout/run_exercise.py) → `build`, `compare_layouts` (Delta); [run_iceberg.py](../exercises/table-layout/run_iceberg.py) → `TABLES`, `compare_deletes`, `enable_iceberg_reads`; [which format](../exercises/table-layout/iceberg.md#which-format-to-choose) | [Results](../exercises/table-layout/iceberg.md#results-2026-12-28) | covered |
 | Dimensional model, materialized views, metric views | [dimensions.py](../src/gold/transformations/dimensions.py) → `create_dimension`; [facts.py](../src/gold/transformations/facts.py) → `create_fact`; [kpis.py](../src/gold/transformations/kpis.py) → `claims_ratio_sums`; [mv_claims_ratio.yml](../src/gold/metric_views/mv_claims_ratio.yml) | [test_gold_facts](../tests/data/test_gold_facts.py) → `test_foreign_keys_exist`; [test_gold_dimensions](../tests/data/test_gold_dimensions.py) → `test_periods_do_not_overlap`; [test_kpis_gold](../tests/data/test_kpis_gold.py) → `test_metric_view_equals_kpi_table` | covered |

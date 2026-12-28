@@ -13,7 +13,8 @@ Steps:
 4. Run one query three times: the first time, with other text, and with the same text.
 5. Drop the schema.
 
-Results and what to learn from them: README.md in this folder.
+Results and what to learn from them: README.md in this folder. run_iceberg.py uses the same payments
+and the same measurements for Iceberg tables.
 
 The numbers come from the query history, the same source as the query profile in the UI. Steps
 2 and 3 report files and bytes, not seconds: the time depends on what else runs and on what is
@@ -28,7 +29,9 @@ import json
 import subprocess
 import sys
 import time
+from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from typing import Any
 from urllib.parse import urlencode
 
@@ -123,8 +126,23 @@ def in_parallel(warehouse: Warehouse, statements: list[str]) -> list[str]:
         return [statement for statement, _ in pool.map(warehouse.run, statements)]
 
 
-def build(warehouse: Warehouse, schema: str) -> None:
-    """Step 1: the payments, and a copy per layout."""
+@contextmanager
+def temporary_schema(warehouse: Warehouse, schema: str) -> Iterator[None]:
+    """Make a schema, and drop it at the end, also after an error."""
+    # No IF NOT EXISTS, on purpose: if the schema exists, this fails, and the DROP below never
+    # touches something that this script did not make.
+    warehouse.run(f"CREATE SCHEMA {schema} COMMENT 'Temporary: exercises/table-layout'")
+    started = time.monotonic()
+    try:
+        yield
+    finally:
+        # CASCADE also drops the tables. Without it, a schema that is not empty is refused.
+        warehouse.run(f"DROP SCHEMA {schema} CASCADE")
+        print(f"\nDropped {schema} after {(time.monotonic() - started) / 60:.1f} minutes")
+
+
+def make_payments(warehouse: Warehouse, schema: str) -> None:
+    """The payments in random order, in the table no_layout."""
     # Everything follows from the row number, so each run makes the same data. A hash instead of
     # rand() puts the rows in random order: every file then holds all entities, days and policies.
     # That is the worst case for data skipping. `reference` is only there to give rows some size.
@@ -141,6 +159,11 @@ def build(warehouse: Warehouse, schema: str) -> None:
             CAST(pmod(xxhash64(id, 4), 100000) / 100 AS DECIMAL(10, 2)) AS amount,
             md5(string(id)) AS reference
         FROM range({ROWS})""")
+
+
+def build(warehouse: Warehouse, schema: str) -> None:
+    """Step 1: the payments, and a copy per layout."""
+    make_payments(warehouse, schema)
     copies = {name: layout for name, layout in LAYOUTS.items() if name != "no_layout"}
     in_parallel(
         warehouse,
@@ -152,8 +175,13 @@ def build(warehouse: Warehouse, schema: str) -> None:
     )
     arrange = [sql.format(table=f"{schema}.{name}") for name, (_, sql) in copies.items() if sql]
     in_parallel(warehouse, arrange)
+    show_files(warehouse, schema, LAYOUTS)
+
+
+def show_files(warehouse: Warehouse, schema: str, tables: Iterable[str]) -> None:
+    """The number and size of the files per table, and its clustering keys."""
     rows = []
-    for name in LAYOUTS:
+    for name in tables:
         # DESCRIBE DETAIL is the quickest way to see the number of files and the clustering keys.
         detail = warehouse.run(f"DESCRIBE DETAIL {schema}.{name}")[1][0]
         files, size = int(detail["numFiles"]), int(detail["sizeInBytes"])
@@ -169,8 +197,9 @@ def build(warehouse: Warehouse, schema: str) -> None:
     show("Files per layout", rows)
 
 
-def compare_layouts(warehouse: Warehouse, schema: str) -> None:
+def compare_layouts(warehouse: Warehouse, schema: str, tables: Iterable[str]) -> None:
     """Step 2: the same queries on every layout."""
+    tables = list(tables)
 
     def measure(name: str, condition: str) -> tuple[tuple[Any, ...], dict[str, Any]]:
         statement, result = warehouse.run(
@@ -187,7 +216,7 @@ def compare_layouts(warehouse: Warehouse, schema: str) -> None:
 
     with ThreadPoolExecutor(5) as pool:
         for title, condition in QUERIES.items():
-            found = list(pool.map(measure, LAYOUTS, [condition] * len(LAYOUTS)))
+            found = list(pool.map(measure, tables, [condition] * len(tables)))
             # A layout changes how much is read, never the answer.
             assert len({answer for answer, _ in found}) == 1, f"Different answers: {found}"
             show(f"Query: {title}", [row for _, row in found])
@@ -267,19 +296,11 @@ def main() -> None:
     parser.add_argument("--catalog", default="insurance_dev")
     args = parser.parse_args()
     warehouse, schema = Warehouse(args.warehouse_id), f"{args.catalog}.{SCHEMA}"
-    # No IF NOT EXISTS, on purpose: if the schema exists, this fails, and the DROP below never
-    # touches something that this script did not make.
-    warehouse.run(f"CREATE SCHEMA {schema} COMMENT 'Temporary: exercises/table-layout'")
-    started = time.monotonic()
-    try:
+    with temporary_schema(warehouse, schema):
         build(warehouse, schema)
-        compare_layouts(warehouse, schema)
+        compare_layouts(warehouse, schema, LAYOUTS)
         compare_deletes(warehouse, schema)
         compare_caches(warehouse, schema)
-    finally:
-        # CASCADE also drops the tables. Without it, a schema that is not empty is refused.
-        warehouse.run(f"DROP SCHEMA {schema} CASCADE")
-        print(f"\nDropped {schema} after {(time.monotonic() - started) / 60:.1f} minutes")
 
 
 if __name__ == "__main__":
