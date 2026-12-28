@@ -71,7 +71,7 @@ The DBU alert fired on 2026-12-28, for 95.9 DBUs on 2026-12-27. Measured with qu
 
 - **The daily job did not cause it.** Its two runs in standard mode used about 0.7 DBUs together, without the warehouse.
 - **A normal day is an estimate:** no day had only the job. It is one run in standard mode without new files, plus about 17 minutes of warehouse. New files add to it: a full refresh of everything took 1.1 DBUs.
-- **The warehouse is the largest part of a normal day.** It uses 4 DBUs per hour while it is on, also when idle, and stops after 10 minutes without a query.
+- **The warehouse is the largest part of a normal day.** It uses 4 DBUs per hour while it is on, also when idle, and stops after 10 minutes without a query. **Free Edition does not let us shorten that.** We tried 1 minute on 2026-12-28, which would have saved more than half of the warehouse cost of 2026-12-26 and 27 (10.6 instead of 28.4 DBUs, calculated). The API refused: "Editing warehouse is not available to free users".
 - **Genie Code is not compute.** Databricks [does not bill it](https://docs.databricks.com/aws/en/genie/monitor-cost) up to 150 DBUs per user per month. The docs do not say whether it counts for the quota of Free Edition.
 - **Most of the warehouse time is waiting.** On 2026-12-27 it was on for 323 minutes, and a query ran in 91 of them (query 7).
 

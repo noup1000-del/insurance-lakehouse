@@ -20,7 +20,8 @@ flowchart LR
     dims --> facts["Gold<br/>facts"]
     facts --> gold["Gold<br/>KPI table,<br/>metric view"]
     silver --> facts
-    silver -->|"change data feed"| statuses["Gold<br/>claim_status_history"]
+    silver -->|"change data feed"| versions["Silver<br/>claim_status_versions"]
+    versions --> statuses["Gold<br/>claim_status_history"]
     gate -->|"erasure requests"| statuses
     gold -.-> dash["Dashboard"]
     silver --> checks["Daily job<br/>checks + alerts"]
@@ -53,9 +54,10 @@ One catalog per environment, `insurance_dev` and `insurance_prod`, with the same
 | `quarantine` | `<entity>_<domain>`, and `unknown_source` for unexpected folders | Dev |
 | `governance` | `erasure_log`: who must stay erased, no access for users ([ADR 0003](adr/0003-right-to-erasure.md)) | Dev, empty |
 | `silver` | `<entity>_<domain>`, `<entity>_<domain>_history`, `claim_events` ([ADR 0005](adr/0005-silver.md)) | Dev |
+| `silver` | `claim_status_versions`: every version of a claim with its status, from the change data feed of the claims histories ([ADR 0003](adr/0003-right-to-erasure.md), section 8) | Dev |
 | `silver` | `conversion_failures`: checked and failed values per table, column and day | Dev |
 | `gold` | `dim_date`, `dim_entity`, `dim_product`, `dim_customer`, `dim_policy`, `fact_premium`, `fact_premium_earned`, `fact_claims` ([ADR 0006](adr/0006-gold.md)). No row filters yet: do not grant access | Dev |
-| `gold` | `claim_status_history`: every version of a claim with its status, from the change data feed of silver ([ADR 0003](adr/0003-right-to-erasure.md), section 8) | Dev |
+| `gold` | `claim_status_history`: the same versions, without erased people | Dev |
 | `gold` | `kpi_claims_ratio`: sums per entity, product and month; `mv_claims_ratio`: metric view with the ratios | Dev |
 | `gold` | Row filters per entity | Planned |
 
@@ -192,6 +194,7 @@ Done once, on 2026-12-27, for the smaller claim amounts ([ADR 0006](adr/0006-gol
 | Serverless only, with a daily quota | Small data set, triggered runs |
 | One active pipeline per type | All layers in one pipeline ([ADR 0002](adr/0002-multiplex-bronze.md)) |
 | Five job tasks at the same time | The check per entity runs three at a time ([ADR 0008](adr/0008-daily-job.md)) |
+| The SQL warehouse cannot be edited | Its auto stop stays at 10 minutes ([ADR 0008](adr/0008-daily-job.md#what-a-day-costs)) |
 | No price list in the system tables | Cost is reported in DBUs, not in money |
 | One workspace | Dev and prod are separated by catalog only ([ADR 0001](adr/0001-naming-convention.md)) |
 | No account console | GitHub logs in with a secret that expires, not with OIDC ([ADR 0007](adr/0007-ci-cd.md)) |
