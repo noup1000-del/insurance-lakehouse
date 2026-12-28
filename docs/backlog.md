@@ -40,6 +40,10 @@ Not decided:
 
 - **Let `check_dbus` (and `check_queries` after it) wait for `load`:** it now starts the warehouse at the beginning of the run, which then runs idle during the load. A shorter auto stop is not possible on Free Edition ([ADR 0008](adr/0008-daily-job.md#what-a-day-costs)), so this is the only way left to cut idle time in the job.
 
+## Not possible on Free Edition
+
+- **Iceberg-readable gold:** part of the consumption layer in the first design. Our catalog is in default storage, and [external Iceberg clients cannot read that](https://docs.databricks.com/aws/en/storage/default-storage), so we cannot show that it works. Gold also consists of materialized views, which need `IcebergCompatV3` or Compatibility Mode. The [Iceberg exercise](../exercises/table-layout/iceberg.md) shows what does work here. With a paid workspace and our own storage, start with `dim_entity` as a test.
+
 ## Known and accepted
 
 - **Amount 0 stays a number:** after day 15, General sends amounts as text, but the generator leaves an approved amount of 0 as a number (`generator/faults.py`). Silver accepts both formats, so this is not fixed.

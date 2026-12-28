@@ -6,6 +6,8 @@ For exam §5 and §9. [run_exercise.py](run_exercise.py) makes 20 million invent
 python exercises/table-layout/run_exercise.py --warehouse-id <id>
 ```
 
+The same for Iceberg tables: [iceberg.md](iceberg.md).
+
 ## Which layout to choose
 
 | Choose | When | Remember |

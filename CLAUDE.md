@@ -39,7 +39,7 @@ Domains per entity: customers, policies, claims, payments. Leadership needs one 
 4. **Quality gate**: expectations that only count (never fail: that writes the row to the event log, ADR 0003), quarantine tables with the reason recorded
 5. **Silver**: fan-out per domain and entity from the multiplex table, typed columns extracted from VARIANT, code mapping to one standard, dedup, **AUTO CDC** into SCD1 and SCD2 (handles out-of-order changes)
 6. **Gold**: star schema with conformed dimensions (dim_customer SCD2, dim_policy, dim_product, dim_entity, dim_date) and facts (fact_claims, fact_premium, fact_premium_earned); surrogate keys, an unknown member (-1), informational PK/FK constraints; KPI **materialized views** and **metric views** (claims ratio, premium per entity, claim handling time)
-7. **Consumption**: dashboard, a Delta sink for an external consumer, Iceberg-readable gold (UniForm)
+7. **Consumption**: dashboard, a Delta sink for an external consumer, Iceberg-readable gold (UniForm; not possible on Free Edition, see `docs/backlog.md`)
 8. **Across all layers**: Unity Catalog tags, column masks on PII, row filters per entity, lineage, right-to-erasure flow, monitoring, cost views from system tables
 
 Streaming vs batch: bronze and silver CDC are streaming tables (triggered), the claims feed is loaded with every run, gold KPIs are materialized views, reference data is batch, and the dashboard refreshes daily via a scheduled job.
