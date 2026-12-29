@@ -12,8 +12,9 @@ import pytest
 import yaml
 
 from common.domains import load_domains
-from gold.check_sizes import last_accepted_sql, size_problems
+from gold.check_sizes import configured_tables, last_accepted_sql, size_problems
 from governance.check_gold_access import POLICY, filter_problems, tag_problems
+from governance.classification import load_governance
 from governance.policies import policies
 from silver.check_entity import days_behind_sql, expected_keys_sql, problems
 from silver.tables import load_silver
@@ -135,8 +136,8 @@ def test_a_missing_or_changed_row_filter_is_a_problem():
         ]
 
 
-# Proves which sizes fail: empty, too small and gone. A dimension with only its unknown member also
-# counts as empty. Growth, a small drop, the limit itself and a first run are fine.
+# Proves which sizes fail: empty, too small and missing. A dimension with only its unknown member
+# also counts as empty. Growth, a small drop, the limit itself and a first run are fine.
 @pytest.mark.parametrize(
     ("now", "before", "expected"),
     [
@@ -144,19 +145,41 @@ def test_a_missing_or_changed_row_filter_is_a_problem():
         ({"f": 90}, {"f": 100}, []),
         ({"f": 89}, {"f": 100}, ["f has 89 rows, had 100"]),
         ({"f": 0}, {"f": 100}, ["f is empty, had 100 rows"]),
-        ({"dim": 1}, {}, ["dim is empty, had None rows"]),
+        ({"f": 1}, {}, ["f is empty, had None rows"]),
         ({"f": 5}, {}, []),
-        ({"f": 5}, {"f": 5, "old": 7}, ["old is gone, had 7 rows"]),
+        ({}, {"f": 5}, ["f does not exist, had 5 rows"]),
+        ({}, {}, ["f does not exist, had None rows"]),
     ],
 )
 def test_size_problems(now, before, expected):
-    assert size_problems(now, before, 10) == expected
+    assert size_problems(["f"], now, before, 10) == expected
 
 
-# Proves that a higher limit accepts a real drop and a removed table, but never an empty table.
+# Proves that a table that is not ours cannot fail the check, whether it is there now or was counted
+# before. On 2026-12-29, the event log of a pipeline was counted in an accepted run.
+def test_only_configured_tables_are_checked():
+    now, before = {"f": 5, "helper": 0}, {"f": 5, "event_log_1": 123}
+    assert size_problems(["f"], now, before, 10) == []
+
+
+# Proves that the list has every gold table that stores rows, and that a view without rows is left
+# out. The names of the metric views come from their files, so those must have the right names.
+def test_configured_tables_come_from_governance():
+    classes = load_governance(ROOT / "config", SOURCES).classes
+    views = {file.stem for file in (ROOT / "src" / "gold" / "metric_views").glob("*.yml")}
+    assert views == {"mv_claims_ratio"}
+    tables = configured_tables(classes, views)
+    assert {"dim_date", "dim_customer", "fact_claims", "kpi_claims_ratio"} < set(tables)
+    assert len(tables) == 10 and not views & set(tables)
+
+
+# Proves that a higher limit accepts a real drop, but never an empty or a missing table.
 def test_an_empty_table_is_never_accepted():
-    before = {"f": 100, "g": 100, "removed": 100}
-    assert size_problems({"f": 2, "g": 0}, before, 100) == ["g is empty, had 100 rows"]
+    before = {"f": 100, "g": 100, "h": 100}
+    assert size_problems(["f", "g", "h"], {"f": 2, "g": 0}, before, 100) == [
+        "g is empty, had 100 rows",
+        "h does not exist, had 100 rows",
+    ]
 
 
 # Proves that a bad run is not the measure for the next one. Otherwise the second run after a lost

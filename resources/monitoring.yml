@@ -13,7 +13,7 @@
 # 1. `load_bronze`, `load_silver` and `load_gold` each run one update of their pipeline, in that order.
 # 2. `check_entities` runs one check per entity: nothing lost on the way to silver, nothing missing.
 # 3. `check_gold_access` fails when a gold table has lost its tags or its row filter.
-# 4. `check_gold` fails when a gold table is empty or suddenly much smaller.
+# 4. `check_gold` fails when a gold table of governance.yml is empty, missing or suddenly much smaller.
 # 5. `check_waiting_snapshots` sends an email when silver waits for a snapshot that was refused.
 # 6. `all_days_loaded` reads the result of that alert. Only without a waiting day, ...
 # 7. ... `check_claims_ratio` compares the claims ratio with the limit of the business.
@@ -169,6 +169,8 @@ resources:
           spark_python_task:
             python_file: ../src/gold/check_sizes.py
             parameters:
+              - --root   # for governance.yml, which lists the gold tables
+              - ${workspace.file_path}
               - --catalog
               - ${var.catalog}
               - --gold-schema

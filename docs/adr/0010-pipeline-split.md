@@ -241,7 +241,7 @@ The copies had no metric view, which the check also reported.
 | The default schema of the gold pipeline was `gold` | The event log of a pipeline is a table in its default schema. So `gold` got a table `event_log_...`, where the groups have `SELECT` on the schema. `check_gold_access` failed on it. Silver had the same, without a right on the schema. **A flow without a schema in its name also gets the default schema:** `bronze.claim_status_life` became `silver.claim_status_life`, a new flow with a new checkpoint | Default schema `bronze` for all three. Tested: at the next run, the event log moves along by itself, and nothing stays behind. The three flows get their old names back. They may read their feed once more, which is just as harmless |
 | `check_gold` came after `check_gold_access` | Only the last tasks of a job decide its result. The failed check was followed by a successful one, so the run succeeded, without an email | Both checks directly after `load_gold`. `check_entities` runs two entities at a time instead of three, to stay within five tasks |
 
-The first run stored the event log in `governance.gold_sizes`. So the next run needs `max_gold_drop_percent=100` once, or `check_gold` reports that this table is gone.
+The first run also stored the size of the event log in `governance.gold_sizes`. `check_gold` therefore now looks only at the gold tables of `governance.yml` ([ADR 0008](0008-daily-job.md)).
 
 ## References
 

@@ -37,7 +37,8 @@ It is defined in [monitoring.yml](../../resources/monitoring.yml).
 
 - **The claims ratio alert is not the 20–100% check** in the data tests. That one only tests whether the *generated* data is plausible. This one is for real use, where a bad month above 100% is possible and worth an email.
 - **The size check (added 2026-12-28) compares with the last accepted run**, not simply the previous one. Otherwise a second bad run would compare empty with empty, and pass. It also runs after a failed load. The counts are in `governance.gold_sizes`.
-- **10% is our choice.** Gold only grows, except for an erasure. For a real drop, or a table removed on purpose, run the job once with `max_gold_drop_percent=100`. An empty table is never accepted.
+- **10% is our choice.** Gold only grows, except for an erasure. For a real drop, run the job once with `max_gold_drop_percent=100`. An empty or missing table is never accepted.
+- **It checks the gold tables of `governance.yml`** (changed 2026-12-29), not every table in the schema, so an event log or helper table cannot fail it. A table removed on purpose also leaves that file. A new table cannot be forgotten: `check_gold_access` fails when it is not in the file.
 - **It does not notice** a slow loss of less than 10% per run, or wrong values in the right number of rows.
 - **It is left out while a snapshot day waits.** Life would then miss days that the others have, and the ratio could be wrong. The If/Else task reads the state of the first alert for this.
 - **An alert task succeeds, also when the alert is triggered.** So an alert never fails the load.
