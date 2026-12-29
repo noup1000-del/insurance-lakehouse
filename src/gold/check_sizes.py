@@ -17,8 +17,8 @@ Why the last ACCEPTED run and not simply the previous one: after a bad run, the 
 compare small with small, and pass.
 
 Why the list from the config and not every table in the schema: Databricks can put a table of its
-own there. On 2026-12-29 that was the event log of a pipeline, and its size means nothing. A new table
-cannot be forgotten: check_gold_access fails when a table in gold is not in governance.yml.
+own there. On 2026-12-29 that was the event log of a pipeline, and its size means nothing. A new
+table cannot be forgotten: check_gold_access fails when a table in gold is not in governance.yml.
 
 Is the drop real, for example after an erasure of many people? Run the job once with a higher limit:
     databricks bundle run load_and_check --params max_gold_drop_percent=100
