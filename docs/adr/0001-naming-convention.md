@@ -80,6 +80,7 @@ Added on 2026-12-28. Dev and prod share one metastore, and Free Edition allows *
 
 - **Check the count before a prod deploy** or a test with its own schema: `databricks resource-quotas get-quota metastore <metastore ID> table-quota`. It is refreshed at most every 30 minutes, and only after something was created.
 - **Every test in a temporary schema prints the table count** before and after, and cleans up.
+- **Stop before 480** (2026-12-29): do not start a test when the count plus its own tables would pass that.
 
 ## References
 

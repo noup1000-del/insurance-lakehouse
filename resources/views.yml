@@ -1,13 +1,14 @@
 # The job for what a bundle has no resource type for: the metric views of gold (ADR 0006), and the tags,
-# column masks and row filters of silver and gold (ADR 0009).
+# column masks, row filters and rights per table of silver and gold (ADR 0009).
 #
-# Place in the flow: silver and gold -> metric views -> tags -> masks and row filters.
+# Place in the flow: silver and gold -> metric views -> tags -> masks and row filters -> rights.
 #
 # Steps:
 # 1. `metric_views` creates or changes the metric views.
 # 2. `column_tags` puts the tags of config/governance.yml on the columns. It fails when a column has no
 #    class there.
 # 3. `policies` makes the masks and row filters that look for those tags.
+# 4. `silver_grants` gives each group SELECT on its own tables in silver.
 #
 # Run it after a deployment: databricks bundle run deploy_views -t dev
 # It is separate from load_and_check, because a definition changes with a deployment and not with a
@@ -77,6 +78,22 @@ resources:
               - ${var.group_prefix}
               - --exempt
               - ${var.pipeline_identity}
+        - task_key: silver_grants
+          # After the masks, so that nobody can read a table before its personal data is hidden.
+          depends_on:
+            - task_key: policies
+          environment_key: default
+          spark_python_task:
+            python_file: ../src/governance/deploy_grants.py
+            parameters:
+              - --root
+              - ${workspace.file_path}
+              - --catalog
+              - ${var.catalog}
+              - --silver-schema
+              - ${resources.schemas.silver.name}
+              - --group-prefix
+              - ${var.group_prefix}
       environments:
         - environment_key: default
           spec:

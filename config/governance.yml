@@ -112,9 +112,11 @@ gold_without_entity: [dim_date]
 
 # Groups, one set per environment: insurance_dev_life and so on. scripts/setup_access.py creates them,
 # and resources/unity_catalog.yml gives them rights. {entity} is one group per entity.
-# The row filter reads the name: <prefix>_<entity> sees the rows of that entity. silver_readers see
-# claim_events and the other shared tables only for the entity of their second group.
+# The row filter reads the name: <prefix>_<entity> sees the rows of that entity.
+# In silver, a table of one entity is only for the group of that entity. The tables with all entities
+# (those with a column entity) are for silver_readers, and the row filter then shows only the entity
+# of their second group. src/governance/grants.py derives this from the tables above (ADR 0009).
 groups:
-  "{entity}": Analysts of one entity. Gold, only their own rows
+  "{entity}": Analysts of one entity. Gold, only their own rows. Silver, only the tables of their entity, with masks
   all_entities: Leadership. Gold, all entities
-  silver_readers: Analysts of detail data. Silver, with masks
+  silver_readers: Also the shared silver tables, with masks and only the rows of their entity

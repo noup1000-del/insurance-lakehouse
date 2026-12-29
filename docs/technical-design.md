@@ -60,7 +60,7 @@ One catalog per environment, `insurance_dev` and `insurance_prod`, with the same
 | `gold` | `dim_date`, `dim_entity`, `dim_product`, `dim_customer`, `dim_policy`, `fact_premium`, `fact_premium_earned`, `fact_claims` ([ADR 0006](adr/0006-gold.md)) | Dev |
 | `gold` | `claim_status_history`: the same versions, without erased people | Dev |
 | `gold` | `kpi_claims_ratio`: sums per entity, product and month; `mv_claims_ratio`: metric view with the ratios | Dev |
-| `silver`, `gold` | Tags on personal data and on `entity`, read rights for five groups without members, column masks in silver and row filters per entity ([ADR 0009](adr/0009-access-and-masking.md)) | Dev |
+| `silver`, `gold` | Tags on personal data and on `entity`, read rights for five groups without members (in silver per table), column masks in silver and row filters per entity ([ADR 0009](adr/0009-access-and-masking.md)) | Dev |
 
 ## Pipeline and jobs
 
@@ -68,7 +68,7 @@ One catalog per environment, `insurance_dev` and `insurance_prod`, with the same
 |---|---|
 | Pipeline `insurance_lakehouse` | One serverless, triggered pipeline for all layers |
 | Job `load_and_check` | The daily job: loads, checks and alerts, at 06:00 Jakarta time. Paused in dev |
-| Job `deploy_views` | Creates or changes the metric views ([ADR 0006](adr/0006-gold.md), section 7), then the tags of `governance.yml`, then the masks and row filters. **Fails on a column without a class** ([ADR 0009](adr/0009-access-and-masking.md)) |
+| Job `deploy_views` | Creates or changes the metric views ([ADR 0006](adr/0006-gold.md), section 7), then the tags of `governance.yml`, then the masks and row filters, then the rights per table in silver. **Fails on a column without a class** ([ADR 0009](adr/0009-access-and-masking.md)) |
 
 ### The daily job
 
@@ -84,6 +84,7 @@ Defined in [monitoring.yml](../resources/monitoring.yml). Why it works this way,
 | `check_claims_ratio` | Only when all days are loaded | Alert `claims_ratio`: email when the newest month of an entity is above `claims_ratio_limit`. A business signal |
 | `check_dbus` | At the start, needs no load | Alert `daily_dbus`: email when the whole workspace used more than `daily_dbu_limit` DBUs yesterday, without free Genie usage |
 | `check_queries` | After `check_dbus`, also when that failed | Alert `query_health`: email when a warehouse query took longer than `slow_query_seconds` yesterday, or more than `failed_query_limit` failed |
+| `check_security` | After `check_queries`, also when that failed | Alert `security_changes`: email when somebody changed a grant, policy, tag or group yesterday. Also after a run of `deploy_views` |
 
 Emails go to whoever deploys, also when a run fails.
 
@@ -94,6 +95,7 @@ Emails go to whoever deploys, also when a run fails.
 | What is running, and which task failed? | `python scripts/report_runs.py` |
 | Cost per day, load and warehouse hour, run times, retries, and who read personal data | [monitoring.sql](../src/explorations/monitoring.sql), on the system tables. These are some hours behind |
 | What did Predictive Optimization do? Which queries were slow or failed? | [monitoring.sql](../src/explorations/monitoring.sql), queries 8 and 9 |
+| Who changed a grant, policy, tag or group? | [monitoring.sql](../src/explorations/monitoring.sql), query 10, on the audit log |
 | How many rows broke each quality rule? | [monitoring.sql](../src/explorations/monitoring.sql), query 4, on the event log of the pipeline |
 | Why did an update fail, or where is a row? | [How to debug](#how-to-debug) |
 
@@ -109,7 +111,7 @@ Emails go to whoever deploys, also when a run fails.
 | `src/<layer>/transformations/` | Tables and flows of `bronze`, `quality`, `silver` and `gold`. The pipeline loads only these folders, and nothing imports them |
 | `src/<layer>/*.py` | Helper modules of that layer, with unit tests. The docstring of each transformation names its helper |
 | `src/gold/metric_views/` | One YAML file per metric view, put in place by `src/gold/deploy_views.py` |
-| `src/governance/` | The class of every column, the tags that follow from it, and the masks and row filters. Used by `deploy_views` and the tests, not by the pipeline |
+| `src/governance/` | The class of every column, the tags that follow from it, the masks and row filters, and who may read which silver table. Used by `deploy_views` and the tests, not by the pipeline |
 | `src/common/` | `domains.py`, the only module that all layers share |
 | `src/explorations/` | Queries to run by hand, for example to debug. Never part of the pipeline |
 

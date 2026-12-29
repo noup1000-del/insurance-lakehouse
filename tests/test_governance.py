@@ -20,6 +20,7 @@ from governance.classification import (
     tag_statements,
     wanted_tags,
 )
+from governance.grants import SHARED, grant_statements, silver_readers_of
 from governance.policies import function_statements, policies
 from silver.tables import load_silver
 
@@ -134,19 +135,53 @@ def test_wanted_tags():
 
 
 # Proves least privilege: only our groups, only reading, only silver and gold. And that every group
-# in the config has a grant, so that a new entity is not forgotten.
+# in the config has a grant, so that a new entity is not forgotten. In silver no SELECT on the
+# schema: the tables of every entity would inherit it, and an analyst of Life could read General.
 def test_grants_are_minimal_and_complete():
     grants = {name: schema["grants"] for name, schema in SCHEMAS.items() if "grants" in schema}
     assert set(grants) == {"silver", "gold"}
     principals = {}
     for layer, items in grants.items():
-        assert all(set(item["privileges"]) == {"USE_SCHEMA", "SELECT"} for item in items)
+        rights = {"USE_SCHEMA"} if layer == "silver" else {"USE_SCHEMA", "SELECT"}
+        assert all(set(item["privileges"]) == rights for item in items)
         principals[layer] = {item["principal"] for item in items}
     prefix = "${var.group_prefix}_"
-    assert principals["silver"] == {prefix + "silver_readers"}
-    assert (
-        principals["gold"] == {prefix + name for name in GOVERNANCE.groups} - principals["silver"]
-    )
+    everyone = {prefix + name for name in GOVERNANCE.groups}
+    assert principals["silver"] == everyone - {prefix + "all_entities"}
+    assert principals["gold"] == everyone - {prefix + SHARED}
+
+
+READERS = silver_readers_of(GOVERNANCE, [source.entity for source in SOURCES])
+
+
+# Proves that each silver table has one group: a table of one entity only the group of that entity,
+# with its history, and a table with all entities only silver_readers.
+def test_every_silver_table_has_one_reader():
+    assert set(READERS) == {table for layer, table, _ in GOVERNANCE.classes if layer == "silver"}
+    assert set(READERS.values()) <= set(GOVERNANCE.groups)
+    for table, group in READERS.items():
+        assert group == SHARED or table.startswith(f"{group}_")
+    assert READERS["general_customers_history"] == "general"
+    shared = {table for table, group in READERS.items() if group == SHARED}
+    assert shared == {"claim_events", "claim_status_versions", "conversion_failures"}
+
+
+# Proves that a shared table without the column entity is refused. The row filter could not protect
+# it, so silver_readers would see the rows of every entity.
+def test_a_silver_table_without_entity_or_owner_is_refused():
+    classes = GOVERNANCE.classes | {("silver", "all_customers", "email"): "pii"}
+    with pytest.raises(ValueError, match="all_customers"):
+        silver_readers_of(replace(GOVERNANCE, classes=classes), ["life"])
+
+
+# Proves that only differences are changed, and that a right that is too much goes first.
+def test_only_different_grants_become_statements():
+    wanted = {("p_life", "life_claims"), ("p_life", "life_policies")}
+    assert grant_statements("c.silver", wanted, wanted) == []
+    assert grant_statements("c.silver", wanted, {("p_life", "life_claims"), ("p_x", "t")}) == [
+        "REVOKE SELECT ON TABLE c.silver.t FROM `p_x`",
+        "GRANT SELECT ON TABLE c.silver.life_policies TO `p_life`",
+    ]
 
 
 POLICIES = policies("c.governance", "c.silver", "c.gold", "runner")

@@ -3,6 +3,7 @@
 -- Place in the flow: none. The pipeline does not load this folder. Run one query at a time in the SQL
 -- editor, which asks for a value for every :name.
 --   :catalog      insurance_dev
+--   :group_prefix insurance_dev
 --   :pipeline_id  from the URL of the pipeline, or `databricks bundle summary -t dev`
 --
 -- System tables are made by Databricks and are read-only. They are some hours behind, so they are not
@@ -157,3 +158,23 @@ FROM system.query.history
 WHERE compute.type = 'WAREHOUSE' AND start_time >= current_date() - INTERVAL 7 DAYS
 QUALIFY execution_status = 'FAILED' OR row_number() OVER (ORDER BY total_duration_ms DESC) <= 20
 ORDER BY execution_status = 'FAILED' DESC, seconds DESC;
+
+-- 10. Who changed the access rules in the last 7 days: the details behind the alert security_changes.
+-- parameters holds what was changed, and for a grant also to whom. The search for the names in that text
+-- is wider than the alert, so it also finds test schemas.
+-- workspace_id is 0 for all of these: they belong to the account and not to a workspace.
+-- Gotcha: the result holds email addresses. Do not send it by email or put it in the repo.
+-- Exam §4: audit log. Exam §6: auditing.
+SELECT event_time, user_identity.email AS who, action_name, response.status_code AS status,
+    source_ip_address, to_json(request_params) AS parameters
+FROM system.access.audit
+WHERE event_date >= current_date() - INTERVAL 7 DAYS
+  AND service_name IN ('unityCatalog', 'accounts', 'tagging')
+  AND (action_name IN ('updatePermissions', 'createPolicy', 'updatePolicy', 'deletePolicy', 'createFunction',
+        'deleteFunction', 'createGroup', 'removeGroup')
+    OR action_name RLIKE '^(create|[uU]pdate|delete).*Tag|^(add|remove)Principals?(To|From)Group$'
+    OR (action_name IN ('updateCatalog', 'updateSchema', 'updateTables')
+        AND map_contains_key(request_params, 'owner') AND NOT map_contains_key(request_params, 'internal')))
+  AND (contains(to_json(request_params), :catalog) OR contains(to_json(request_params), :group_prefix)
+    OR to_json(request_params) RLIKE 'data_class|row_scope')
+ORDER BY event_time DESC;
