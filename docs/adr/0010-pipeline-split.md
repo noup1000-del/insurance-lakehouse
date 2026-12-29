@@ -1,6 +1,6 @@
 # ADR 0010: one pipeline per layer
 
-- **Status:** Proposed. Test approved for 2026-12-31. Nothing is built
+- **Status:** Proposed. Tested on 2026-12-29: all four conditions for option C are met. Waits for the decision, nothing is built
 - **Date:** 2026-12-29
 
 ## Context
@@ -28,7 +28,7 @@ Three facts shape the choice:
 | Change in prod | None | None, it is empty | None, it is empty |
 | Pipeline starts per daily run | 1 | 2 | 3 |
 | Extra DBUs per daily run, estimate | 0 | 0.25 to 0.4 | 0.5 to 0.8 |
-| Extra time per daily run, estimate | 0 | 2 to 4 minutes | 5 to 8 minutes |
+| Extra time per daily run | 0 | About 2 to 3 minutes, estimate | About 4.5 minutes, tested |
 | A mistake in gold repeats | Everything | Only gold | Only gold |
 | A mistake in silver repeats | Everything | Bronze and silver | Only silver |
 | Silver can be refreshed or checked without bronze | By naming its tables | By naming its tables | Yes |
@@ -45,11 +45,13 @@ Three facts shape the choice:
 | `insurance_silver` | Current, history, `claim_events`, `claim_status_versions`, `conversion_failures` | 27 | New |
 | `insurance_gold` | Dimensions, facts, `claim_status_history`, `kpi_claims_ratio` | 10 | New |
 
-**The existing pipeline must keep its key, and becomes bronze.** With another key, the bundle would delete it and make a new one, **and by default its tables are deleted too**, with all of bronze. The [API](https://docs.databricks.com/api/workspace/pipelines/delete) and the CLI say so. The [page on Unity Catalog](https://docs.databricks.com/aws/en/ldp/unity-catalog) says that tables are kept by default. The sources contradict each other, so we never rely on the default. Only the name that people see changes.
+**The existing pipeline must keep its key, and becomes bronze.** With another key, the bundle deletes it and makes a new one. Bronze then has no pipeline any more. If the name stays the same, the deployment also fails halfway: the old one is deleted, and the new one is refused because its name is still in use (409). Only the name that people see changes.
 
-**`cascade_on_destroy: false` on all three pipelines** is the safety net: a deleted pipeline then leaves its tables behind. Confirmed on 2026-12-29 in the [docs](https://docs.databricks.com/aws/en/dev-tools/bundles/resources), the schema of the bundle and the [source of the CLI](https://github.com/databricks/cli/blob/v1.33.0/bundle/direct/dresources/pipeline.go). Not tried with a real delete.
+**What happens to the tables of a deleted pipeline?** The sources contradict each other: the [API](https://docs.databricks.com/api/workspace/pipelines/delete) and the CLI say that they are deleted by default, the [page on Unity Catalog](https://docs.databricks.com/aws/en/ldp/unity-catalog) says that they are kept. **In our test they were kept, with and without the setting.**
 
-- **It only counts after a deployment.** At a delete, the CLI reads the value of the *last deployment*, not that of the files. So deploy this setting first, by itself. In the same deployment as a wrong key, it would come too late.
+**We still set [`cascade_on_destroy: false`](https://docs.databricks.com/aws/en/dev-tools/bundles/resources) on all three pipelines.** Then we do not depend on a default that is documented in two ways.
+
+- **It only counts after a deployment.** At a delete, the CLI reads the value of the *last deployment*, not that of the files ([source](https://github.com/databricks/cli/blob/v1.33.0/bundle/direct/dresources/pipeline.go)). So deploy it first, by itself.
 - **It says nothing about a table that we drop ourselves**, or that is no longer in the code.
 
 **What `bundle plan` shows**, tried on 2026-12-29 with copies of the bundle that were not deployed:
@@ -58,6 +60,8 @@ Three facts shape the choice:
 |---|---|
 | Kept: `insurance_lakehouse` | 2 created, 1 updated, **0 deleted** |
 | Changed to `insurance_bronze` | 3 created, **1 deleted** |
+
+**Run it without the variable `DATABRICKS_CLUSTER_ID`**, which the VS Code extension sets: `env -u DATABRICKS_CLUSTER_ID databricks bundle plan -t dev`. In dev, the CLI otherwise replaces serverless with that cluster in the jobs, and the plan shows changes that are not in the files. The same holds for `deploy`.
 
 **The plan does not show tables:** the pipelines make those, not the bundle. So we also compare a list of all tables before and after.
 
@@ -68,15 +72,17 @@ Three facts shape the choice:
 | | 1. Move | 2. Drop and rebuild |
 |---|---|---|
 | How | [`ALTER ... SET TBLPROPERTIES ("pipelines.pipelineId" = ...)`](https://docs.databricks.com/aws/en/ldp/move-table), per table | `DROP` the 37 tables. The new pipelines make them again from `checked_events` |
-| Checkpoints | Should move along. The docs do not say so: test | Lost. Silver reads all of `checked_events` |
-| Tags and grants on tables | To test | Lost. `deploy_views` puts them back |
+| Checkpoints | Move along (tested) | Lost. Silver reads all of `checked_events` |
+| Tags and grants on tables | Stay (tested) | Lost. `deploy_views` puts them back |
 | Policies | Stay, they are on the schema | Stay, but do nothing until the tags are back |
 | Time | One statement per table | At most 9 minutes |
 | DBUs | Only the warehouse | At most the full load below |
 
 **The reload cost.** The full refresh of everything on 2026-12-27, landing included, took 542 seconds and 1.07 DBUs. The real total was higher: on that day, 65% of the DBUs of this pipeline had no update ID. Dropping silver and gold leaves out the part of bronze and the gate.
 
-**Proposal: 1 in dev if the test shows that it works, otherwise 2.** With 2, nobody can read silver or gold between the drop and `deploy_views`: the grants are gone, so it fails on the safe side.
+**Proposal: 1.** The test shows that it works, and nothing is lost.
+
+**Option 2 is not safe in gold.** Dropped tables come back without their tags. In silver the grants are gone too, so a reader gets an error. In gold, `SELECT` is on the schema, and a new table inherits it: without the tag there is no row filter, and every reader would see **all entities** until `deploy_views` has run. We conclude this from the test and [ADR 0009](0009-access-and-masking.md), and did not try it on gold. It also holds for every new gold table. Today the groups have no members.
 
 **Order:**
 
@@ -145,7 +151,9 @@ flowchart LR
 - **A repair starts at the layer that failed.**
 - **Also to change:** `pipelines.yml`, `recheck_quality.py`, and the tests that expect one pipeline: `test_pipeline_loads_every_layer`, `test_a_permanent_error_stops_after_four_updates`, `test_the_pipeline_identity_is_exempt` and `test_event_log_has_no_personal_data`. The last two must check all three pipelines.
 
-## The test on 2026-12-31
+## The test
+
+The plan as approved. It ran on 2026-12-29, because the table count was already back at 138. The results are in the next section.
 
 A small copy with the same patterns, in a schema of its own: `checked_events` and `snapshot_days`, one Life table with the snapshot SQL, one CDC table with its history, `claim_status_versions`, one table for all entities, a dimension and a fact with a foreign key.
 
@@ -168,6 +176,36 @@ A small copy with the same patterns, in a schema of its own: `checked_events` an
 - **Estimate:** 6 to 9 DBUs, for about 16 updates and an hour of the warehouse. The actual DBUs come with the results.
 
 **C is accepted if** steps 2, 5, 6 and 10 succeed. If only the move fails, dev is dropped and rebuilt. If reading across the first boundary fails, B is the fallback.
+
+## Results
+
+On 2026-12-29, with [experiments/pipeline_split](../../experiments/pipeline_split). The metastore count went from 138 to 167. Everything is removed again.
+
+| Step | Result |
+|---|---|
+| 2. Move 6 streaming tables and 2 materialized views | **Works.** Afterwards only the 8 new rows were read, so the checkpoints moved along. A delete and a late change ended up in the right place |
+| 3. Access after the move | **Grants, tags, masks, row filter and keys are all still there**, also for `governance-test` |
+| 4. Full refresh of silver and gold | **The same**, and the content is equal to that before |
+| 5. A refused day | Life waits, also for the good day after it. After the repair, both days are loaded |
+| 6. Full refresh of `checked_events`, then silver | No error, and every silver table stays the same. A test table that only appends **got every row twice** |
+| 7. Back to one pipeline | **Works**, with checkpoints and access |
+| 8. Drop two tables | The content comes back. **Tags and grants are gone**, until our scripts put them back |
+| 9. Delete a pipeline | The table stays and can be read, **with and without** `cascade_on_destroy: false`. We looked for three minutes after the delete |
+| 10. Three pipelines in one job, standard mode | **All succeed at the first try.** 152, 193 and 172 seconds, 522 in total. One pipeline takes 235 to 257 |
+
+**What to remember:**
+
+- **Never add an append-only streaming table to silver** that reads `checked_events`: `recheck_quality.py` would double it. AUTO CDC is safe, because it knows the keys.
+- **Free Edition can refuse a pipeline** with `RESOURCE_EXHAUSTED`, after many starts in a short time. It happened at step 9, never in the job, and lasted about 10 minutes. It ended within a minute after the SQL warehouse had stopped, so the limit probably counts all serverless compute together. That is not proven. In the daily job, `check_dbus` starts the warehouse next to the load. The retry after 5 minutes may then not be enough: watch this in the first runs.
+
+**DBUs:** the system table had no usage of that day yet when the test ended, so the actual number is still open. Calculated: 10 to 14, more than the estimate of 6 to 9.
+
+| Part | DBUs, calculated |
+|---|---|
+| SQL warehouse, about 57 minutes with the idle time at the end | 3.8 |
+| 26 pipeline updates, at 0.24 to 0.38 | 6 to 10 |
+
+The delete test cost the most extra: it needed several attempts because of the refusals and the name conflict.
 
 ## References
 
