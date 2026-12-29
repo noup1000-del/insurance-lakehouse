@@ -20,7 +20,8 @@ Decisions and work that are planned but not started.
 
 [ADR 0010](adr/0010-pipeline-split.md) proposes three pipelines: bronze with the gate, silver, and gold. Not decided, and nothing is built.
 
-- **Test on 2026-12-31**, about 20 tables in a temporary schema. Check the count first, and stop if the test would bring it above 480.
+- **Test on 2026-12-31**, about 20 tables in a temporary schema. Approved. Check the count first, and stop if the test would bring it above 480. Report the actual DBUs.
+- **Build only after the results are approved**, and show `bundle plan` before the real move in dev.
 - **Decide before the first prod deploy.** Prod is empty, so it can start with three pipelines without moving a table.
 
 ## CI/CD

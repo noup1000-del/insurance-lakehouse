@@ -1,6 +1,6 @@
 # ADR 0010: one pipeline per layer
 
-- **Status:** Proposed. Test planned for 2026-12-31. Nothing is built
+- **Status:** Proposed. Test approved for 2026-12-31. Nothing is built
 - **Date:** 2026-12-29
 
 ## Context
@@ -45,7 +45,21 @@ Three facts shape the choice:
 | `insurance_silver` | Current, history, `claim_events`, `claim_status_versions`, `conversion_failures` | 27 | New |
 | `insurance_gold` | Dimensions, facts, `claim_status_history`, `kpi_claims_ratio` | 10 | New |
 
-**The existing pipeline must keep its key, and becomes bronze.** With another key, the bundle would delete it and make a new one, **and by default its tables are deleted too**, with all of bronze. That is what the schema of the bundle and the help of `databricks pipelines delete` say. The [docs](https://docs.databricks.com/aws/en/ldp/unity-catalog) say that tables are kept, so do not rely on either. We also set `cascade_on_destroy: false` on all three pipelines, which keeps the tables. Only the name that people see changes.
+**The existing pipeline must keep its key, and becomes bronze.** With another key, the bundle would delete it and make a new one, **and by default its tables are deleted too**, with all of bronze. The [API](https://docs.databricks.com/api/workspace/pipelines/delete) and the CLI say so. The [page on Unity Catalog](https://docs.databricks.com/aws/en/ldp/unity-catalog) says that tables are kept by default. The sources contradict each other, so we never rely on the default. Only the name that people see changes.
+
+**`cascade_on_destroy: false` on all three pipelines** is the safety net: a deleted pipeline then leaves its tables behind. Confirmed on 2026-12-29 in the [docs](https://docs.databricks.com/aws/en/dev-tools/bundles/resources), the schema of the bundle and the [source of the CLI](https://github.com/databricks/cli/blob/v1.33.0/bundle/direct/dresources/pipeline.go). Not tried with a real delete.
+
+- **It only counts after a deployment.** At a delete, the CLI reads the value of the *last deployment*, not that of the files. So deploy this setting first, by itself. In the same deployment as a wrong key, it would come too late.
+- **It says nothing about a table that we drop ourselves**, or that is no longer in the code.
+
+**What `bundle plan` shows**, tried on 2026-12-29 with copies of the bundle that were not deployed:
+
+| Key of the existing pipeline | Plan for the pipelines |
+|---|---|
+| Kept: `insurance_lakehouse` | 2 created, 1 updated, **0 deleted** |
+| Changed to `insurance_bronze` | 3 created, **1 deleted** |
+
+**The plan does not show tables:** the pipelines make those, not the bundle. So we also compare a list of all tables before and after.
 
 ## The move in dev
 
@@ -64,7 +78,14 @@ Three facts shape the choice:
 
 **Proposal: 1 in dev if the test shows that it works, otherwise 2.** With 2, nobody can read silver or gold between the drop and `deploy_views`: the grants are gone, so it fails on the safe side.
 
-**Order:** pause the job, deploy the new code, move or drop the tables, and only then run a pipeline. Otherwise the bronze pipeline marks the tables that it no longer knows as inactive.
+**Order:**
+
+1. Pause the job. Deploy only `cascade_on_destroy: false` on the existing pipeline.
+2. Save a list of all tables with their pipeline and number of rows.
+3. Make `bundle plan` for the split, and wait for approval. Stop at any `delete` or `recreate`.
+4. Deploy the new code. Do not run a pipeline yet: bronze would mark the tables that it no longer knows as inactive.
+5. Move or drop the tables, with the list of statements approved in step 3.
+6. Run the three pipelines, then `deploy_views`, and compare with the list of step 2.
 
 ## Extra starts per daily run
 
@@ -140,12 +161,13 @@ A small copy with the same patterns, in a schema of its own: `checked_events` an
 | 6. Fully refresh `checked_events`, then run silver | Does silver stay the same, without errors? |
 | 7. Move one streaming table and one materialized view back | Is there a way back? |
 | 8. Drop a table, let the pipeline make it again | What is lost? Do our scripts put it back? |
-| 9. All three from one job, in standard mode | Do they never overlap for Free Edition? What do the starts really cost? |
+| 9. Delete a test pipeline that was deployed with `cascade_on_destroy: false` | Do its tables stay? |
+| 10. All three from one job, in standard mode | Do they never overlap for Free Edition? What do the starts really cost? |
 
 - **For steps 3, 4 and 8, `governance-test` reads the data.** We are exempt, so we would not see a lost mask. A lost grant fails on the safe side, a lost tag does not: it shows the real value.
 - **Estimate:** 6 to 9 DBUs, for about 16 updates and an hour of the warehouse. The actual DBUs come with the results.
 
-**C is accepted if** steps 2, 5, 6 and 9 succeed. If only the move fails, dev is dropped and rebuilt. If reading across the first boundary fails, B is the fallback.
+**C is accepted if** steps 2, 5, 6 and 10 succeed. If only the move fails, dev is dropped and rebuilt. If reading across the first boundary fails, B is the fallback.
 
 ## References
 
