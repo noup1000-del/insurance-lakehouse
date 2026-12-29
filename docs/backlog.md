@@ -18,9 +18,8 @@ Decisions and work that are planned but not started.
 
 ## Pipeline split
 
-[ADR 0010](adr/0010-pipeline-split.md): three pipelines, for bronze with the gate, silver, and gold. Dev is moved.
+Done in dev on 2026-12-29 ([ADR 0010](adr/0010-pipeline-split.md)). What is left:
 
-- **Deploy the two fixes of the first run**, after approval. Then run the job once with `max_gold_drop_percent=100`, `deploy_views` and all data tests, and compare the number of rows. Until then, `deploy_views` fails on the event logs in silver and gold.
 - **An alert task that cannot run is hidden too:** `check_dbus` and `check_queries` are followed by another task, so their failure does not fail the run. [ADR 0008](adr/0008-daily-job.md) wants to see it.
 - **Watch the first runs** for a refused start (`RESOURCE_EXHAUSTED`); the retry comes after 15 minutes.
 - **Fill in the actual DBUs of the test** in ADR 0010: query 1 of [monitoring.sql](../src/explorations/monitoring.sql), the pipelines and the job with `split_` in their name.

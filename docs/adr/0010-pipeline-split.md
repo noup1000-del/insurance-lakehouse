@@ -1,6 +1,6 @@
 # ADR 0010: one pipeline per layer
 
-- **Status:** Accepted on 2026-12-29: option C, after the test. Deployed to dev and the 37 tables moved on 2026-12-29. Two fixes from the first run are not deployed yet
+- **Status:** Accepted on 2026-12-29: option C, after the test. Deployed to dev, and the 37 tables moved, on 2026-12-29
 - **Date:** 2026-12-29
 
 ## Context
@@ -238,8 +238,10 @@ The copies had no metric view, which the check also reported.
 
 | Mistake | Effect | Fix |
 |---|---|---|
-| The default schema of the gold pipeline was `gold` | The event log of a pipeline is a table in its default schema. So `gold` got a table `event_log_...`, where the groups have `SELECT` on the schema. `check_gold_access` failed on it. Silver had the same, without a right on the schema. **A flow without a schema in its name also gets the default schema:** `bronze.claim_status_life` became `silver.claim_status_life`, a new flow with a new checkpoint | Default schema `bronze` for all three. Tested: at the next run, the event log moves along by itself, and nothing stays behind. The three flows get their old names back. They may read their feed once more, which is just as harmless |
+| The default schema of the gold pipeline was `gold` | The event log of a pipeline is a table in its default schema. So `gold` got a table `event_log_...`, where the groups have `SELECT` on the schema. `check_gold_access` failed on it. Silver had the same, without a right on the schema. **A flow without a schema in its name also gets the default schema:** `bronze.claim_status_life` became `silver.claim_status_life`, a new flow with a new checkpoint | Default schema `bronze` for all three. Tested: at the next run, the event log moves along by itself, and nothing stays behind. The three flows get their old names back |
 | `check_gold` came after `check_gold_access` | Only the last tasks of a job decide its result. The failed check was followed by a successful one, so the run succeeded, without an email | Both checks directly after `load_gold`. `check_entities` runs two entities at a time instead of three, to stay within five tasks |
+
+**The second run, with both fixes:** all tasks succeeded, in 595 seconds. Every row count was the same as before the move. The event logs are in `bronze`. The three flows found their old checkpoints and wrote nothing. `deploy_views` had no tag and no right to repair, and all 97 data tests passed.
 
 The first run also stored the size of the event log in `governance.gold_sizes`. `check_gold` therefore now looks only at the gold tables of `governance.yml` ([ADR 0008](0008-daily-job.md)).
 
