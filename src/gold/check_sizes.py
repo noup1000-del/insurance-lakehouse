@@ -1,6 +1,6 @@
 """Check that no gold table is empty or suddenly much smaller (ADR 0008, ADR 0009).
 
-Place in the flow: gold -> this check. Runs after the pipeline, as a task of the job load_and_check.
+Place in the flow: gold -> this check. A task of the job load_and_check.
 
 Why: when the pipeline is no longer exempt from the row filters, a refresh of a materialized view
 stores only the rows that the pipeline may see: none. We saw that in the test of ADR 0009. A wrong

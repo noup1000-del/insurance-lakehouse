@@ -3,6 +3,7 @@
 Place in the flow: none, they run without Databricks. See ADR 0002.
 """
 
+import re
 from pathlib import Path
 
 import pytest
@@ -27,17 +28,40 @@ def test_domains_match_what_the_generator_delivers():
     assert {(t.entity, t.domain, t.feed, t.key) for t in tables if t.feed != "event"} == delivered
 
 
-# Proves that the pipeline loads every layer. A glob cannot have a wildcard for the layer, so each
-# one has its own line. A forgotten line gives no error: the tables would just stop refreshing.
-def test_pipeline_loads_every_layer():
+PIPELINES = yaml.safe_load((CONFIG.parent / "resources" / "pipelines.yml").read_text())[
+    "resources"
+]["pipelines"]
+
+
+def folders_of(pipeline):
+    return [item["glob"]["include"] for item in PIPELINES[pipeline]["libraries"]]
+
+
+# Proves that every layer is in exactly one pipeline. A forgotten folder gives no error: its tables
+# would just stop refreshing. A folder in two pipelines fails only when the second one runs.
+def test_every_layer_is_in_one_pipeline():
     root = CONFIG.parent
-    settings = yaml.safe_load((root / "resources" / "pipelines.yml").read_text())
-    libraries = settings["resources"]["pipelines"]["insurance_lakehouse"]["libraries"]
-    folders = {path.relative_to(root) for path in root.glob("src/*/transformations")}
+    folders = sorted(f"../{f.relative_to(root)}/**" for f in root.glob("src/*/transformations"))
     assert folders
-    assert {library["glob"]["include"] for library in libraries} == {
-        f"../{folder}/**" for folder in folders
-    }
+    assert sorted(f for pipeline in PIPELINES for f in folders_of(pipeline)) == folders
+
+
+# Proves that each pipeline has exactly the settings that its files read. A missing one fails only
+# in Databricks, when the pipeline starts. In SQL it is written as ${insurance.name}.
+@pytest.mark.parametrize("pipeline", PIPELINES)
+def test_a_pipeline_has_the_settings_that_its_files_read(pipeline):
+    paths = [CONFIG.parent / f[3:].removesuffix("/**") for f in folders_of(pipeline)]
+    text = "".join(p.read_text() for folder in paths for p in folder.iterdir() if p.is_file())
+    read = set(re.findall(r"""conf\.get\("(insurance\.\w+)|\$\{(insurance\.\w+)\}""", text))
+    settings = {name for name in PIPELINES[pipeline]["configuration"] if "insurance." in name}
+    assert settings == {python or sql for python, sql in read}
+
+
+# Proves that no pipeline takes its tables with it when the bundle deletes it, and that bronze keeps
+# the key of the old pipeline for all layers. Another key would delete that pipeline (ADR 0010).
+def test_a_deleted_pipeline_leaves_its_tables():
+    assert "../src/bronze/transformations/**" in folders_of("insurance_lakehouse")
+    assert all(p["cascade_on_destroy"] is False for p in PIPELINES.values())
 
 
 # Proves that a typing error in the config stops the pipeline instead of skipping an entity

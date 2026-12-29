@@ -2,37 +2,41 @@
 #
 # Place in the flow: it starts landing -> bronze -> quality gate -> silver -> gold, and then checks.
 #
-#   load --+--> check_entities (For Each: life, syariah, general)
-#          +--> check_gold
-#          +--> check_waiting_snapshots --> all_days_loaded? --yes--> check_claims_ratio
+#   load_bronze --> load_silver --> load_gold --> check_gold_access --> check_gold
+#        |               |              +-------------------------+
+#        |               +--> check_entities (life, syariah, general)
+#        |                                                        v
+#        +--> check_waiting_snapshots --> all_days_loaded? -yes-> check_claims_ratio
 #   check_dbus --> check_queries --> check_security (need no load)
 #
 # Steps:
-# 1. `load` runs one update of the pipeline.
+# 1. `load_bronze`, `load_silver` and `load_gold` each run one update of their pipeline, in that order.
 # 2. `check_entities` runs one check per entity: nothing lost on the way to silver, nothing missing.
-# 3. `check_gold` fails when a gold table is empty or suddenly much smaller.
-# 4. `check_waiting_snapshots` sends an email when silver waits for a snapshot that was refused.
-# 5. `all_days_loaded` reads the result of that alert. Only without a waiting day, ...
-# 6. ... `check_claims_ratio` compares the claims ratio with the limit of the business.
-# 7. `check_dbus` compares the compute use of yesterday with a limit.
-# 8. `check_queries` does the same for slow and failed queries on the SQL warehouse.
-# 9. `check_security` reports every change of yesterday in who may see what.
+# 3. `check_gold_access` fails when a gold table has lost its tags or its row filter.
+# 4. `check_gold` fails when a gold table is empty or suddenly much smaller.
+# 5. `check_waiting_snapshots` sends an email when silver waits for a snapshot that was refused.
+# 6. `all_days_loaded` reads the result of that alert. Only without a waiting day, ...
+# 7. ... `check_claims_ratio` compares the claims ratio with the limit of the business.
+# 8. `check_dbus` compares the compute use of yesterday with a limit.
+# 9. `check_queries` does the same for slow and failed queries on the SQL warehouse.
+# 10. `check_security` reports every change of yesterday in who may see what.
 #
 # Gotcha: an alert task succeeds, also when its alert is triggered. It only fails when the query fails.
 # So an alert never fails the load, and a task that must react to it reads `alert_state`.
 #
 # Run it with: databricks bundle run load_and_check
-# In a new environment, first run the pipeline and deploy_views: the claims ratio needs the metric view.
+# In a new environment, first run the three pipelines and deploy_views: the claims ratio needs the metric
+# view, and check_gold_access needs the tags and the row filter.
 #
 # Exam §1: Lakeflow Jobs (dependencies, If/Else, For Each, retries). Exam §4: alerts.
 resources:
   jobs:
     load_and_check:
       name: load_and_check
-      # One run at a time. A second one would only wait for the same pipeline.
+      # One run at a time. A second one would only wait for the same pipelines.
       max_concurrent_runs: 1
       # Standard mode: starts in 4 to 6 minutes and uses fewer DBUs. The default, PERFORMANCE_OPTIMIZED,
-      # starts within a minute, which nobody needs for a load at night. It also counts for the pipeline
+      # starts within a minute, which nobody needs for a load at night. It also counts for the pipelines
       # that this job starts.
       # Exam §1: serverless performance mode. Exam §5: cost.
       performance_target: STANDARD
@@ -60,20 +64,42 @@ resources:
         - name: max_gold_drop_percent
           default: "10"
       tasks:
-        - task_key: load
+        # The three loads must run one after the other, for two reasons: each layer reads the one before,
+        # and Free Edition allows one active pipeline. `depends_on` is the only thing that guarantees it.
+        # When a load fails, the next ones do not start, and a repair begins at the one that failed.
+        - task_key: load_bronze
           pipeline_task:
-            pipeline_id: ${resources.pipelines.insurance_lakehouse.id}
+            pipeline_id: ${resources.pipelines.insurance_lakehouse.id}   # its name is insurance_bronze
           # One more try after 5 minutes, counted from the start of the failed one. The pipeline itself
-          # already retries temporary errors within an update. This is for what falls outside that, such
-          # as an update that could not start because another one was running. Trying again is safe: the
-          # checkpoints remember what was loaded. A mistake in the code costs 4 updates at most: 2 tries, with
-          # 1 retry each inside the pipeline (pipelines.numUpdateRetryAttempts in pipelines.yml).
+          # already retries temporary errors within an update. This is for what falls outside that: an
+          # update that could not start, because another one was running or because Free Edition refused
+          # the compute (RESOURCE_EXHAUSTED, seen in the test of ADR 0010). A refused start fails at once, so
+          # then these are 5 real minutes. In that test it once lasted about 10, so this can be too short.
+          # Trying again is safe: the checkpoints remember what was loaded. A mistake in the code costs 4
+          # updates at most: 2 tries, with 1 retry each inside the pipeline
+          # (pipelines.numUpdateRetryAttempts in pipelines.yml). The next layers do not start then.
           max_retries: 1
+          min_retry_interval_millis: 300000
+
+        - task_key: load_silver
+          depends_on:
+            - task_key: load_bronze
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.insurance_silver.id}
+          max_retries: 1   # see load_bronze
+          min_retry_interval_millis: 300000
+
+        - task_key: load_gold
+          depends_on:
+            - task_key: load_silver
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.insurance_gold.id}
+          max_retries: 1   # see load_bronze
           min_retry_interval_millis: 300000
 
         - task_key: check_entities
           depends_on:
-            - task_key: load
+            - task_key: load_silver   # reads bronze and silver, so it need not wait for gold
           # Runs the task inside it once per value. They run next to each other, up to `concurrency`.
           # Free Edition allows five tasks at the same time.
           for_each_task:
@@ -104,10 +130,38 @@ resources:
               max_retries: 0
               disable_auto_optimization: true
 
-        - task_key: check_gold
+        # The first check after gold: until somebody repairs it, a table without its tag shows the rows of
+        # all entities to every reader of gold.
+        - task_key: check_gold_access
           depends_on:
-            - task_key: load
-          # Also after a failed load: that can leave a table empty too, and then this names the table.
+            - task_key: load_gold
+          # Also when a load failed: gold may have made some of its tables again before that.
+          run_if: ALL_DONE
+          environment_key: default
+          spark_python_task:
+            python_file: ../src/governance/check_gold_access.py
+            parameters:
+              - --root
+              - ${workspace.file_path}
+              - --catalog
+              - ${var.catalog}
+              - --gold-schema
+              - ${resources.schemas.gold.name}
+              - --governance-schema
+              - ${resources.schemas.governance.name}
+              - --exempt
+              - ${var.pipeline_identity}
+          # No retries, for the same reason as in check_entity
+          max_retries: 0
+          disable_auto_optimization: true
+
+        - task_key: check_gold
+          # In a row and not next to check_gold_access: with check_entities and check_claims_ratio there could
+          # be six tasks, and Free Edition runs five.
+          depends_on:
+            - task_key: check_gold_access
+          # Also when that check or a load failed: a failed load can leave a table empty too, and then this
+          # names the table.
           run_if: ALL_DONE
           environment_key: default
           spark_python_task:
@@ -126,10 +180,11 @@ resources:
           disable_auto_optimization: true
 
         - task_key: check_waiting_snapshots
-          # Without this, both tasks would start together and the check would see the previous load.
+          # Without this, both tasks would start together and the check would see the previous load. The
+          # gate decides about a snapshot, so bronze is enough.
           depends_on:
-            - task_key: load
-          # Also check when the pipeline failed. The default, ALL_SUCCESS, would skip the check then.
+            - task_key: load_bronze
+          # Also check when that pipeline failed. The default, ALL_SUCCESS, would skip the check then.
           run_if: ALL_DONE
           alert_task:
             alert_id: ${resources.alerts.waiting_snapshots.id}
@@ -152,7 +207,7 @@ resources:
         # would then compare different periods. This task is excluded, and the run still succeeds.
         - task_key: check_claims_ratio
           depends_on:
-            - task_key: load   # without this line, it would also run after a failed load
+            - task_key: load_gold   # without this line, it would also run after a failed load
             - task_key: all_days_loaded
               outcome: "true"
           alert_task:

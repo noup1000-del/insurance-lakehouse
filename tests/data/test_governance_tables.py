@@ -133,16 +133,11 @@ def test_policies_equal_the_code(bundle_vars, schemas):
         assert policy["except_principals"] == [identity], key
 
 
-# Proves that the exempt identity is really the one that runs the pipeline. If they differ, the next
-# load would store masked values in silver and empty gold.
-def test_the_pipeline_identity_is_exempt(bundle_vars):
-    found = [
-        databricks("pipelines", "get", pipeline["pipeline_id"])
-        for pipeline in databricks("pipelines", "list-pipelines")
-        if pipeline["name"].endswith("insurance_lakehouse")  # dev has a prefix, prod has not
-    ]
-    ours = [p["run_as_user_name"] for p in found if p["spec"]["catalog"] == bundle_vars["catalog"]]
-    assert ours == [bundle_vars["pipeline_identity"]]
+# Proves that the exempt identity is really the one that runs all three pipelines. If silver or gold
+# ran as another one, its next load would store masked values, or empty gold.
+def test_the_pipeline_identity_is_exempt(bundle_vars, pipeline_ids):
+    found = [databricks("pipelines", "get", pipeline) for pipeline in pipeline_ids.values()]
+    assert {p["run_as_user_name"] for p in found} == {bundle_vars["pipeline_identity"]}
 
 
 # Proves that each mask fits the type of its column. Text cannot replace a date: the query of a

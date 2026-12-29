@@ -39,9 +39,11 @@ We found no option that turns off the guessing for CSV, and a raw layer must not
 - **JSON** uses `singleVariantColumn`, in one flow for all entities.
 - **CSV** is read as text columns, with schema evolution and rescued data, and then packed into `VARIANT`. Each CSV table has its own flow, because each has its own columns. The flows are generated from `config/domains.yml`.
 
-## Decision 3: one pipeline for bronze, silver and gold
+## Decision 3: one pipeline for bronze, silver and gold (replaced)
 
-This stays within the Free Edition limit. The documentation does not define "pipeline type", so we assume that all our pipelines count as the same type. The trade-off is that the layers cannot be deployed separately, although a run can be limited to selected tables. [ADR 0010](0010-pipeline-split.md) proposes to replace this decision with one pipeline per layer.
+**Replaced on 2026-12-29 by [ADR 0010](0010-pipeline-split.md): one pipeline per layer, one after the other.** The first choice was:
+
+This stays within the Free Edition limit. The documentation does not define "pipeline type", so we assume that all our pipelines count as the same type. The trade-off is that the layers cannot be deployed separately, although a run can be limited to selected tables.
 
 ## Decision 4: landing files are kept
 

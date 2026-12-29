@@ -18,13 +18,12 @@ Decisions and work that are planned but not started.
 
 ## Pipeline split
 
-[ADR 0010](adr/0010-pipeline-split.md) proposes three pipelines: bronze with the gate, silver, and gold. Not decided, and nothing is built.
+[ADR 0010](adr/0010-pipeline-split.md): three pipelines, for bronze with the gate, silver, and gold. The code is built.
 
-- **Tested on 2026-12-29:** it works, and moving keeps the data, checkpoints and access. Waits for the decision.
+- **Move dev**, after approval of `bundle plan`, the list of tables and the `ALTER` statements. Until then, do not deploy this code to dev by hand: an update of bronze would mark the tables of silver and gold as inactive.
+- **After the move:** run the job, `deploy_views` and all data tests, and compare the number of rows. Watch the first runs for a refused start (`RESOURCE_EXHAUSTED`): the retry after 5 minutes can be too short.
 - **Fill in the actual DBUs of the test** in ADR 0010: query 1 of [monitoring.sql](../src/explorations/monitoring.sql), the pipelines and the job with `split_` in their name.
-- **Build only after the results are approved**, and show `bundle plan` before the real move in dev.
-- **A new gold table is open until `deploy_views` has run:** it inherits `SELECT` from the schema, but has no tag for the row filter yet. Solve this before the groups get members.
-- **Decide before the first prod deploy.** Prod is empty, so it can start with three pipelines without moving a table.
+- **Before the groups get members: rights per table in gold**, as in silver. `check_gold_access` notices a table without its row filter, but the table stays readable until `deploy_views` has run.
 
 ## CI/CD
 

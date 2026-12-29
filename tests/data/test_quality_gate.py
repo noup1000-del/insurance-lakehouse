@@ -7,7 +7,6 @@ Exam §3: quarantine. Exam §4: pipeline event log.
 """
 
 import json
-import subprocess
 from collections import Counter
 from pathlib import Path
 
@@ -124,18 +123,18 @@ def test_negative_amounts_are_recognised(spark):
 PERSONAL = r'(CU|PO|CL|PA|ER)[0-9]{7}|@example[.]|national_id"?[:=] ?"?[0-9]'
 
 
-# Proves that no customer data leaked into the event log, where we could not erase it. event_log()
-# is a table function that reads the log of one pipeline.
-def test_event_log_has_no_personal_data(spark, request):
-    target = request.config.getoption("--target")
-    command = ["databricks", "bundle", "summary", "-t", target, "-o", "json"]
-    summary = json.loads(subprocess.run(command, check=True, capture_output=True).stdout)
-    pipeline = summary["resources"]["pipelines"]["insurance_lakehouse"]["id"]
+# Proves that no customer data leaked into an event log, where we could not erase it. event_log() is
+# a table function that reads the log of one pipeline, so we read all three.
+def test_event_log_has_no_personal_data(spark, pipeline_ids):
+    logs = " UNION ALL ".join(
+        f"""SELECT event_type, concat_ws(' ', message, error::string, details::string) AS content
+            FROM event_log('{pipeline}')"""
+        for pipeline in pipeline_ids.values()
+    )
     # Prove that the pattern works on a row like the one that leaked in the ADR 0004 test
     leaks = spark.sql(f"""
         WITH events AS (
-            SELECT event_type, concat_ws(' ', message, error::string, details::string) AS content
-            FROM event_log('{pipeline}')
+            {logs}
             UNION ALL SELECT 'example', 'Output record: {{"national_id":"9900000000000001"}}')
         SELECT event_type, count(*) FROM events WHERE content RLIKE r'{PERSONAL}' GROUP BY ALL
         """).collect()

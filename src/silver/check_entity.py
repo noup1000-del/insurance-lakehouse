@@ -1,6 +1,6 @@
 """Check one entity after a load: did all good rows reach silver, and did all tables arrive?
 
-Place in the flow: landing -> bronze -> quality gate -> silver. Runs after the pipeline, as a task
+Place in the flow: landing -> bronze -> quality gate -> silver. Runs after silver, as a task
 of the job load_and_check, once per entity (ADR 0008). It only reads.
 
 Steps:

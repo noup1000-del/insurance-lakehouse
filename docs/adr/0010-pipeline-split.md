@@ -1,6 +1,6 @@
 # ADR 0010: one pipeline per layer
 
-- **Status:** Proposed. Tested on 2026-12-29: all four conditions for option C are met. Waits for the decision, nothing is built
+- **Status:** Accepted on 2026-12-29: option C, after the test. The code is built. In dev, the deployment and the move of the tables still wait for approval
 - **Date:** 2026-12-29
 
 ## Context
@@ -33,9 +33,9 @@ Three facts shape the choice:
 | A mistake in silver repeats | Everything | Bronze and silver | Only silver |
 | Silver can be refreshed or checked without bronze | By naming its tables | By naming its tables | Yes |
 
-## Proposal
+## Decision
 
-**Option C**, if the test succeeds. Each layer can then be run, repaired and checked by itself, and the boundary is the same as that of the schemas and the rights.
+**Option C.** Each layer can then be run, repaired and checked by itself, and the boundary is the same as that of the schemas and the rights.
 
 **What it costs, honestly:** B gives the largest part of the gain, a separate gold, for half of the extra starts and without touching a checkpoint. C is worth the difference because moving costs little now: prod is empty and dev can be rebuilt. After the first prod deploy, C would mean moving 26 streaming tables with real history.
 
@@ -206,6 +206,26 @@ On 2026-12-29, with [experiments/pipeline_split](../../experiments/pipeline_spli
 | 26 pipeline updates, at 0.24 to 0.38 | 6 to 10 |
 
 The delete test cost the most extra: it needed several attempts because of the refusals and the name conflict.
+
+## What is built
+
+- **Three pipelines** in [pipelines.yml](../../resources/pipelines.yml). Each gets only the settings that its own files read.
+- **Three tasks in a row** in [monitoring.yml](../../resources/monitoring.yml): `load_bronze`, `load_silver`, `load_gold`. Each has one retry, 5 minutes after the start of the first try, for a refused start. Inside each pipeline, the retries stay at 1.
+- **`check_gold_access`** ([code](../../src/governance/check_gold_access.py)) fails the job when a gold table misses a tag, or when the row filter is gone or changed. It runs right after gold, also after a failed load.
+
+**The check reports, it does not close.** A gold table that is made again can be read without its filter until the check has failed and somebody has run `deploy_views`. To really close it, gold needs rights per table, as silver has ([ADR 0009](0009-access-and-masking.md), decision 8): then a new table has no reader. See the [backlog](../backlog.md).
+
+**Tested on 2026-12-29, without touching the tables of dev:**
+
+| Test | Result |
+|---|---|
+| The real code in three temporary pipelines, `--validate-only`, reading the real layer below | All three succeed, in 43 to 68 seconds |
+| The check on the real gold | Passes |
+| The check on copies without tags and filter | Fails, and names all nine tables with a column `entity`, and the filter |
+| Tags and filter put back, then one table dropped and made again | Fails for that table only |
+| The check with another exempt identity | Fails |
+
+The copies had no metric view, which the check also reported.
 
 ## References
 

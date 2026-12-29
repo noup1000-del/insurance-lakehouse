@@ -3,7 +3,8 @@
 -- Place in the flow: none. The pipeline does not load this folder. Run one query at a time in the SQL
 -- editor, which asks for a value for every :name.
 --   :catalog      insurance_dev
---   :pipeline_id  from the URL of the pipeline, or `databricks bundle summary -t dev`
+--   :pipeline_id  bronze, silver or gold (ADR 0010): from the URL of the pipeline, or
+--                 `databricks bundle summary -t dev`
 --
 -- event_log() reads the event log of one pipeline. Only the owner of the pipeline can use it, and it
 -- needs a SQL warehouse or a shared cluster.

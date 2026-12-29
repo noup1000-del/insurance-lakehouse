@@ -9,7 +9,8 @@ it:
 Steps:
 1. Fully refresh `bronze.checked_events` and all quarantine tables, in one update. That empties
    them, and reads bronze.raw_events from the beginning.
-2. Run a normal update, so that the other tables follow.
+2. Run a normal update of bronze, so that snapshot_days follows.
+3. Run silver and then gold. They are pipelines of their own (ADR 0010), so nothing starts them.
 
 Why the quarantine tables too: they read checked_events as a stream. With skipChangeCommits, such a
 stream does not fail when its source is emptied and filled again. It sees the new rows as additions,
@@ -36,7 +37,8 @@ sys.path.insert(0, str(ROOT / "src"))
 from common.domains import load_domains  # noqa: E402
 from quality.rules import UNKNOWN_SOURCE  # noqa: E402
 
-PIPELINE = "insurance_lakehouse"
+# The keys in resources/pipelines.yml, in the order of the data. The first is bronze with the gate.
+PIPELINES = ("insurance_lakehouse", "insurance_silver", "insurance_gold")
 
 
 def tables_to_refresh(names: dict[str, str]) -> list[str]:
@@ -61,9 +63,12 @@ def main() -> None:
         raise SystemExit(result.stderr)
     names = {key: v["value"] for key, v in json.loads(result.stdout)["variables"].items()}
     selection = " ".join(f"table:{table}" for table in tables_to_refresh(names))
-    run = [*bundle, "run", PIPELINE, "-t", target]
-    subprocess.run([*run, "--full-refresh", selection], check=True, cwd=ROOT)
-    subprocess.run(run, check=True, cwd=ROOT)
+    refresh = [*bundle, "run", PIPELINES[0], "-t", target, "--full-refresh", selection]
+    subprocess.run(refresh, check=True, cwd=ROOT)
+    # One after the other: `bundle run` waits until the update is done, and check=True stops at the
+    # first failure. Free Edition would refuse a second pipeline at the same time.
+    for pipeline in PIPELINES:
+        subprocess.run([*bundle, "run", pipeline, "-t", target], check=True, cwd=ROOT)
 
 
 if __name__ == "__main__":
