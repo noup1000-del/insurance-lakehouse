@@ -81,7 +81,7 @@ Defined in [monitoring.yml](../resources/monitoring.yml). Why it works this way,
 | `load_bronze`, `load_silver`, `load_gold` | First, one after the other | One update of each pipeline, in standard performance mode. One retry each, after 15 minutes |
 | `check_entities` | After `load_silver`, once per entity | [check_entity.py](../src/silver/check_entity.py) **fails the run** when keys are lost or added, or when an entity is behind the others |
 | `check_gold_access` | After `load_gold`, also when that failed | [check_gold_access.py](../src/governance/check_gold_access.py) **fails the run** when a gold table misses its tags, or the row filter is gone or changed. **Repair it with `deploy_views`**: until then, readers can see all entities in that table |
-| `check_gold` | After `check_gold_access`, also when that failed | [check_sizes.py](../src/gold/check_sizes.py) **fails the run** when a gold table is empty or more than `max_gold_drop_percent` smaller |
+| `check_gold` | After `load_gold`, also when that failed | [check_sizes.py](../src/gold/check_sizes.py) **fails the run** when a gold table is empty or more than `max_gold_drop_percent` smaller |
 | `check_waiting_snapshots` | After `load_bronze`, also when that failed | Alert `waiting_snapshots`: email when a snapshot day was refused |
 | `all_days_loaded` | After that alert | If/Else: continues only when no day is waiting |
 | `check_claims_ratio` | After `load_gold`, only when all days are loaded | Alert `claims_ratio`: email when the newest month of an entity is above `claims_ratio_limit`. A business signal |
@@ -104,6 +104,7 @@ Emails go to whoever deploys, also when a run fails.
 
 - **Start a load with the job, not a pipeline:** only the job runs them in the right order, with the checks and the alerts.
 - **The limits** are variables in [databricks.yml](../databricks.yml), so each target can have its own.
+- **Only tasks that no other task waits for decide whether a run fails.** So nothing may come after a check that must fail it.
 - **A failed check:** fix the cause and repair the run. The loads that succeeded are not repeated.
 - **Do not rename flows:** a renamed flow reads all files again.
 

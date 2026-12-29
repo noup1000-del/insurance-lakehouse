@@ -18,10 +18,11 @@ Decisions and work that are planned but not started.
 
 ## Pipeline split
 
-[ADR 0010](adr/0010-pipeline-split.md): three pipelines, for bronze with the gate, silver, and gold. The code is built.
+[ADR 0010](adr/0010-pipeline-split.md): three pipelines, for bronze with the gate, silver, and gold. Dev is moved.
 
-- **Move dev**, after approval of `bundle plan`, the list of tables and the `ALTER` statements. Until then, do not deploy this code to dev by hand: an update of bronze would mark the tables of silver and gold as inactive.
-- **After the move:** run the job, `deploy_views` and all data tests, and compare the number of rows. Watch the first runs for a refused start (`RESOURCE_EXHAUSTED`); the retry comes after 15 minutes.
+- **Deploy the two fixes of the first run**, after approval. Then run the job once with `max_gold_drop_percent=100`, `deploy_views` and all data tests, and compare the number of rows. Until then, `deploy_views` fails on the event logs in silver and gold.
+- **An alert task that cannot run is hidden too:** `check_dbus` and `check_queries` are followed by another task, so their failure does not fail the run. [ADR 0008](adr/0008-daily-job.md) wants to see it.
+- **Watch the first runs** for a refused start (`RESOURCE_EXHAUSTED`); the retry comes after 15 minutes.
 - **Fill in the actual DBUs of the test** in ADR 0010: query 1 of [monitoring.sql](../src/explorations/monitoring.sql), the pipelines and the job with `split_` in their name.
 - **Before the groups get members: rights per table in gold**, as in silver. `check_gold_access` notices a table without its row filter, but the table stays readable until `deploy_views` has run.
 

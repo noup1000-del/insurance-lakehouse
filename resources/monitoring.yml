@@ -2,10 +2,10 @@
 #
 # Place in the flow: it starts landing -> bronze -> quality gate -> silver -> gold, and then checks.
 #
-#   load_bronze --> load_silver --> load_gold --> check_gold_access --> check_gold
-#        |               |              +-------------------------+
-#        |               +--> check_entities (life, syariah, general)
-#        |                                                        v
+#   load_bronze --> load_silver --> load_gold --+--> check_gold_access
+#        |               |                        +--> check_gold
+#        |               |                        +-----------------+
+#        |               +--> check_entities (one per entity)       v
 #        +--> check_waiting_snapshots --> all_days_loaded? -yes-> check_claims_ratio
 #   check_dbus --> check_queries --> check_security (need no load)
 #
@@ -23,6 +23,10 @@
 #
 # Gotcha: an alert task succeeds, also when its alert is triggered. It only fails when the query fails.
 # So an alert never fails the load, and a task that must react to it reads `alert_state`.
+#
+# Gotcha: only the last tasks, those that no other task waits for, decide whether the run fails. A failed
+# task that is followed by a successful one gives "succeeded with failures", and no email (seen on
+# 2026-12-29). So nothing may depend on a check that must fail the run.
 #
 # Run it with: databricks bundle run load_and_check
 # In a new environment, first run the three pipelines and deploy_views: the claims ratio needs the metric
@@ -101,10 +105,10 @@ resources:
           depends_on:
             - task_key: load_silver   # reads bronze and silver, so it need not wait for gold
           # Runs the task inside it once per value. They run next to each other, up to `concurrency`.
-          # Free Edition allows five tasks at the same time.
+          # Free Edition allows five tasks at the same time: these two, and the three checks after gold.
           for_each_task:
             inputs: "{{job.parameters.entities}}"
-            concurrency: 3
+            concurrency: 2
             task:
               task_key: check_entity
               environment_key: default
@@ -156,12 +160,10 @@ resources:
           disable_auto_optimization: true
 
         - task_key: check_gold
-          # In a row and not next to check_gold_access: with check_entities and check_claims_ratio there could
-          # be six tasks, and Free Edition runs five.
+          # Next to check_gold_access and not after it, or it would hide a failure of that check
           depends_on:
-            - task_key: check_gold_access
-          # Also when that check or a load failed: a failed load can leave a table empty too, and then this
-          # names the table.
+            - task_key: load_gold
+          # Also after a failed load: that can leave a table empty too, and then this names the table.
           run_if: ALL_DONE
           environment_key: default
           spark_python_task:

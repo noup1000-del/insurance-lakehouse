@@ -64,6 +64,12 @@ def test_a_deleted_pipeline_leaves_its_tables():
     assert all(p["cascade_on_destroy"] is False for p in PIPELINES.values())
 
 
+# Proves that every event log is a table in bronze, where only the owner can read. It follows the
+# default schema of the pipeline. In gold, the groups would inherit SELECT on it (ADR 0010).
+def test_event_logs_stay_in_bronze():
+    assert {p["schema"] for p in PIPELINES.values()} == {"${resources.schemas.bronze.name}"}
+
+
 # Proves that a typing error in the config stops the pipeline instead of skipping an entity
 # silently.
 def test_unknown_feed_is_rejected():

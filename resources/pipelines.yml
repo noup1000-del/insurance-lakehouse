@@ -28,6 +28,10 @@ resources:
       catalog: ${var.catalog}
       # Refers to the schema resource and not to a plain name, so that the bundle creates the schema
       # first.
+      # Gotcha: the event log of a pipeline is a table in this schema. It must stay in bronze, for all
+      # three: only the owner can read there. In gold, every group would inherit SELECT on it (ADR 0010).
+      # Gotcha: a flow whose name has no schema gets this one, such as bronze.claim_status_life. So with
+      # another default schema it is a new flow, and reads its source from the beginning (seen in dev).
       schema: ${resources.schemas.bronze.name}
       # Databricks chooses and scales the compute. Free Edition has no other option.
       serverless: true
@@ -73,7 +77,7 @@ resources:
     insurance_silver:
       name: insurance_silver
       catalog: ${var.catalog}
-      schema: ${resources.schemas.silver.name}
+      schema: ${resources.schemas.bronze.name}   # for the event log. The code names silver itself
       serverless: true
       cascade_on_destroy: false
       continuous: false
@@ -96,7 +100,7 @@ resources:
     insurance_gold:
       name: insurance_gold
       catalog: ${var.catalog}
-      schema: ${resources.schemas.gold.name}
+      schema: ${resources.schemas.bronze.name}   # for the event log. The code names gold itself
       serverless: true
       cascade_on_destroy: false
       continuous: false

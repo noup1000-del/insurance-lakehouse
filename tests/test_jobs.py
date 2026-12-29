@@ -71,22 +71,28 @@ def test_only_the_loads_are_retried():
 
 
 # Proves that both checks of gold also run after a failed load, which can leave a table empty or
-# without its tags. Access comes first: a table without its filter is open until somebody knows.
+# without its tags.
 def test_gold_is_checked_after_every_load():
-    assert before("check_gold_access") == ["load_gold"]
-    assert before("check_gold") == ["check_gold_access"]
     for name in ("check_gold_access", "check_gold"):
+        assert before(name) == ["load_gold"]
         assert TASKS[name]["run_if"] == "ALL_DONE" and TASKS[name]["max_retries"] == 0
 
 
+# Proves that a failed check fails the run. Only tasks that nothing waits for decide the result: on
+# 2026-12-29 check_gold_access failed, check_gold came after it, and the run succeeded.
+def test_nothing_waits_for_a_check_that_must_fail_the_run():
+    waited_for = {task for name in TASKS for task in before(name)}
+    assert not waited_for & {"check_entities", "check_gold_access", "check_gold"}
+
+
 # Proves that the job stays within the five tasks at a time of Free Edition. The busiest moments are
-# after silver (3 entities, load_gold, the row of checks without a load) and after gold (3 entities
-# that are still busy, check_gold_access, check_claims_ratio).
+# after silver (the entities, load_gold, the row of checks without a load) and after gold (entities
+# that are still busy, and the three tasks that wait for gold).
 def test_never_more_than_five_tasks_at_a_time():
     entities = TASKS["check_entities"]["for_each_task"]["concurrency"]
-    after_silver = [name for name in TASKS if "load_silver" in before(name)]
-    after_gold = [name for name in TASKS if "load_gold" in before(name)]
-    assert set(after_silver) == {"check_entities", "load_gold"}
+    after_silver = {name for name in TASKS if "load_silver" in before(name)}
+    after_gold = {name for name in TASKS if "load_gold" in before(name)}
+    assert after_silver == {"check_entities", "load_gold"}
     assert entities + 1 + 1 <= 5
     assert entities + len(after_gold) <= 5
 
