@@ -1,0 +1,83 @@
+# Throwaway test for ADR 0010: the same tables in one pipeline, and then in three.
+#
+# Place in the flow: none. It has its own schemas, pipelines and job, so nothing here can change the
+# lakehouse. run_experiment.py deploys this bundle, runs the tests and destroys it again.
+# The options are explained in ../../databricks.yml and ../../resources/pipelines.yml.
+bundle:
+  name: pipeline-split-experiment
+
+variables:
+  catalog:
+    default: insurance_dev
+  schema:
+    default: split_test
+  functions_schema:
+    default: split_test_functions   # like the real schema governance: the reader has no rights on it
+  first_glob:
+    description: What the first pipeline builds. All layers, or after the split only bronze
+    default: ./layers/**
+
+experimental:
+  # Without this, development mode would name the schema dev_<user>_split_test.
+  skip_name_prefix_for_schema: true
+
+targets:
+  dev:
+    default: true
+    mode: development
+
+resources:
+  schemas:
+    test:
+      name: ${var.schema}
+      catalog_name: ${var.catalog}
+      comment: Throwaway schema for the pipeline split tests of ADR 0010
+    functions:
+      name: ${var.functions_schema}
+      catalog_name: ${var.catalog}
+      comment: Throwaway schema for the functions of the test policies (ADR 0010)
+  pipelines:
+    # The existing pipeline of the real case. It keeps its key, so the split updates it.
+    first:
+      name: split_first
+      catalog: ${var.catalog}
+      schema: ${resources.schemas.test.name}
+      serverless: true
+      continuous: false
+      libraries:
+        - glob:
+            include: ${var.first_glob}
+    # The two new ones. They exist from the start, because a move needs their ID. Deploying does not
+    # run them, so before the split they do nothing.
+    silver:
+      name: split_silver
+      catalog: ${var.catalog}
+      schema: ${resources.schemas.test.name}
+      serverless: true
+      continuous: false
+      libraries:
+        - glob:
+            include: ./layers/silver/**
+    gold:
+      name: split_gold
+      catalog: ${var.catalog}
+      schema: ${resources.schemas.test.name}
+      serverless: true
+      continuous: false
+      libraries:
+        - glob:
+            include: ./layers/gold/**
+  jobs:
+    # The three in a row, as the daily job would run them.
+    split_job:
+      name: split_job
+      performance_target: STANDARD   # as in the real job: slower start, fewer DBUs
+      tasks:
+        - task_key: load_bronze
+          pipeline_task: {pipeline_id: "${resources.pipelines.first.id}"}
+        - task_key: load_silver
+          depends_on: [{task_key: load_bronze}]
+          pipeline_task: {pipeline_id: "${resources.pipelines.silver.id}"}
+        - task_key: load_gold
+          depends_on: [{task_key: load_silver}]
+          pipeline_task: {pipeline_id: "${resources.pipelines.gold.id}"}

@@ -148,7 +148,7 @@ They are tagged but not masked: gold needs the first group for analysis, and wit
 ## To check while building
 
 - Whether a new owner appears in the audit log as the security alert expects. The other changes are tested with real events, this one is not.
-- Whether a grant on a table survives a full refresh, as tags do. If not, readers get an error until `deploy_views` runs again.
+- ~~Whether a grant on a table survives a full refresh, as tags do.~~ Tested on 2026-12-29: yes, and a move to another pipeline too. After a drop and rebuild, tags and grants are gone until `deploy_views` runs again ([ADR 0010](0010-pipeline-split.md)).
 - `VACUUM` on a table with a policy, before the erasure job.
 - Data Classification on Free Edition, and what it costs.
 

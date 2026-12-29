@@ -20,8 +20,10 @@ Decisions and work that are planned but not started.
 
 [ADR 0010](adr/0010-pipeline-split.md) proposes three pipelines: bronze with the gate, silver, and gold. Not decided, and nothing is built.
 
-- **Test on 2026-12-31**, about 20 tables in a temporary schema. Approved. Check the count first, and stop if the test would bring it above 480. Report the actual DBUs.
+- **Tested on 2026-12-29:** it works, and moving keeps the data, checkpoints and access. Waits for the decision.
+- **Fill in the actual DBUs of the test** in ADR 0010: query 1 of [monitoring.sql](../src/explorations/monitoring.sql), the pipelines and the job with `split_` in their name.
 - **Build only after the results are approved**, and show `bundle plan` before the real move in dev.
+- **A new gold table is open until `deploy_views` has run:** it inherits `SELECT` from the schema, but has no tag for the row filter yet. Solve this before the groups get members.
 - **Decide before the first prod deploy.** Prod is empty, so it can start with three pipelines without moving a table.
 
 ## CI/CD
