@@ -80,6 +80,8 @@ def create_status_flow(source: SourceTable) -> None:
         )
 
     dp.create_auto_cdc_flow(
+        # No schema in this name, so Databricks adds the default schema of the pipeline, bronze. The
+        # checkpoint belongs to the full name: another default schema means reading all again.
         name=view,
         target=TARGET,
         source=view,

@@ -4,7 +4,8 @@
 -- editor, which asks for a value for every :name.
 --   :catalog      insurance_dev
 --   :group_prefix insurance_dev
---   :pipeline_id  from the URL of the pipeline, or `databricks bundle summary -t dev`
+--   :pipeline_id  bronze, silver or gold (ADR 0010): from the URL of the pipeline, or
+--                 `databricks bundle summary -t dev`
 --
 -- System tables are made by Databricks and are read-only. They are some hours behind, so they are not
 -- meant to follow a run that is busy. For that, use the UI or scripts/report_runs.py.
@@ -66,7 +67,7 @@ WHERE event_date >= current_date() - INTERVAL 7 DAYS
 GROUP BY ALL ORDER BY requests DESC;
 
 -- 4. How many rows broke each quality rule, per update of the pipeline. The event log has these counts
--- because of @dp.expect_all in the gate. Only the owner of the pipeline can read the event log.
+-- because of @dp.expect_all in the gate, so use the ID of insurance_bronze. Only the owner of the pipeline can read the event log.
 -- `details` is JSON text, and the colon reads a field from it.
 SELECT origin.update_id, min(timestamp) AS time, rule.name AS rule,
     sum(rule.passed_records) AS passed, sum(rule.failed_records) AS failed

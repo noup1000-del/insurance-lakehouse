@@ -37,7 +37,8 @@ It is defined in [monitoring.yml](../../resources/monitoring.yml).
 
 - **The claims ratio alert is not the 20–100% check** in the data tests. That one only tests whether the *generated* data is plausible. This one is for real use, where a bad month above 100% is possible and worth an email.
 - **The size check (added 2026-12-28) compares with the last accepted run**, not simply the previous one. Otherwise a second bad run would compare empty with empty, and pass. It also runs after a failed load. The counts are in `governance.gold_sizes`.
-- **10% is our choice.** Gold only grows, except for an erasure. For a real drop, or a table removed on purpose, run the job once with `max_gold_drop_percent=100`. An empty table is never accepted.
+- **10% is our choice.** Gold only grows, except for an erasure. For a real drop, run the job once with `max_gold_drop_percent=100`. An empty or missing table is never accepted.
+- **It checks the gold tables of `governance.yml`** (changed 2026-12-29), not every table in the schema, so an event log or helper table cannot fail it. A table removed on purpose also leaves that file. A new table cannot be forgotten: `check_gold_access` fails when it is not in the file.
 - **It does not notice** a slow loss of less than 10% per run, or wrong values in the right number of rows.
 - **It is left out while a snapshot day waits.** Life would then miss days that the others have, and the ratio could be wrong. The If/Else task reads the state of the first alert for this.
 - **An alert task succeeds, also when the alert is triggered.** So an alert never fails the load.
@@ -49,12 +50,12 @@ It is defined in [monitoring.yml](../../resources/monitoring.yml).
 
 | Task | Retries | Why |
 |---|---|---|
-| `load` | 1, at least 5 minutes after the start of the first try | A temporary serverless problem, or another update that is still running. Trying again is safe: checkpoints remember what was loaded |
-| Update inside `load` | 1 (`pipelines.numUpdateRetryAttempts`) | See below. The default is 5 |
-| `check_entities`, `check_gold` | 0, with `disable_auto_optimization` | The same data gives the same answer |
+| `load_bronze`, `load_silver`, `load_gold` ([ADR 0010](0010-pipeline-split.md)) | 1 each, at least 15 minutes after the start of the first try | A start that Free Edition refuses, a temporary serverless problem, or another update that is still running. Trying again is safe: checkpoints remember what was loaded |
+| Update inside each load | 1 (`pipelines.numUpdateRetryAttempts`) | See below. The default is 5 |
+| `check_entities`, `check_gold_access`, `check_gold` | 0, with `disable_auto_optimization` | The same data gives the same answer |
 | Alerts and If/Else | Not set | An alert that cannot run is a failure we want to see |
 
-**Two kinds of retry multiply.** The [docs](https://docs.databricks.com/aws/en/ldp/properties) describe the retries of an update as meant for errors that can be temporary. In our test, a missing table was also tried again five times. With one retry of the task, a mistake in the code would have cost 12 updates. Now it costs at most 4.
+**Two kinds of retry multiply.** The [docs](https://docs.databricks.com/aws/en/ldp/properties) describe the retries of an update as meant for errors that can be temporary. In our test, a missing table was also tried again five times. With one retry of the task, a mistake in the code would have cost 12 updates. Now it costs at most 4, also with three pipelines: the next ones do not start.
 
 ## Decision 3: standard performance mode
 
@@ -102,7 +103,7 @@ Tested on 2026-12-27 with the real code in separate schemas, which are removed a
 ## Consequences
 
 - **A repair cannot run one entity again**, only the whole For Each task. That is cheap here.
-- **A new environment needs one run of the pipeline and of `deploy_views` first**, because the claims ratio reads the metric view.
+- **A new environment needs one run of the three pipelines and of `deploy_views` first**, because the claims ratio reads the metric view, and `check_gold_access` needs the tags.
 - **All emails go to whoever deploys**, also when a run fails. Before the prod deploy they need their own address ([ADR 0007](0007-ci-cd.md), decision 3).
 - **The DBU alert looks at yesterday** and at the whole workspace: the system table is some hours behind, and the quota is shared.
 - **Monitoring by hand:** [monitoring.sql](../../src/explorations/monitoring.sql) for history and cost, [report_runs.py](../../scripts/report_runs.py) for what is running now.

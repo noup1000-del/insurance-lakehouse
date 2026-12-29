@@ -12,7 +12,10 @@ import pytest
 import yaml
 
 from common.domains import load_domains
-from gold.check_sizes import last_accepted_sql, size_problems
+from gold.check_sizes import configured_tables, last_accepted_sql, size_problems
+from governance.check_gold_access import POLICY, filter_problems, tag_problems
+from governance.classification import load_governance
+from governance.policies import policies
 from silver.check_entity import days_behind_sql, expected_keys_sql, problems
 from silver.tables import load_silver
 
@@ -21,6 +24,26 @@ SOURCES = load_domains(ROOT / "config" / "domains.yml")
 MONITORING = yaml.safe_load((ROOT / "resources" / "monitoring.yml").read_text())["resources"]
 JOB = MONITORING["jobs"]["load_and_check"]
 TASKS = {task["task_key"]: task for task in JOB["tasks"]}
+LOADS = {  # task -> pipeline, in the order of the data
+    "load_bronze": "insurance_lakehouse",  # the key of the old pipeline for all layers (ADR 0010)
+    "load_silver": "insurance_silver",
+    "load_gold": "insurance_gold",
+}
+
+
+def before(name):
+    """The tasks that a task waits for."""
+    return [d["task_key"] for d in TASKS[name].get("depends_on", [])]
+
+
+# Proves the order of the three pipelines. Nothing else guarantees it: started together, Free
+# Edition refuses two of them, and in another order gold would show yesterday without an error.
+def test_the_pipelines_run_one_after_the_other():
+    found = {n: t["pipeline_task"]["pipeline_id"] for n, t in TASKS.items() if "pipeline_task" in t}
+    assert found == {task: f"${{resources.pipelines.{key}.id}}" for task, key in LOADS.items()}
+    assert [before(name) for name in LOADS] == [[], ["load_bronze"], ["load_silver"]]
+    # The default: only after success. So a failed layer stops the ones after it.
+    assert all("run_if" not in TASKS[name] for name in LOADS)
 
 
 # Proves that the loop of the job has every entity. A new entity in domains.yml would otherwise be
@@ -39,24 +62,82 @@ def test_schedule_leaves_the_pause_to_the_target():
 
 # Proves the decision per task. On serverless, max_retries: 0 alone does not stop the retries, and
 # the settings must be on the nested task: on the For Each task itself they do nothing.
-def test_only_the_load_is_retried():
-    assert TASKS["load"]["max_retries"] == 1
+def test_only_the_loads_are_retried():
+    for name in LOADS:
+        assert TASKS[name]["max_retries"] == 1
+        # Free Edition once refused a start for about 10 minutes. An earlier retry would fail too.
+        assert TASKS[name]["min_retry_interval_millis"] == 15 * 60 * 1000
     check = TASKS["check_entities"]["for_each_task"]["task"]
     assert check["max_retries"] == 0 and check["disable_auto_optimization"] is True
 
 
-# Proves that the size check also runs after a failed load, which can leave gold empty, and that it
-# never needs more than the five tasks at a time that Free Edition allows: 3 entities + 2 checks.
-def test_gold_sizes_are_checked_after_every_load():
-    task = TASKS["check_gold"]
-    assert task["run_if"] == "ALL_DONE" and task["max_retries"] == 0
-    after_load = [t for t in JOB["tasks"] if t.get("depends_on") == [{"task_key": "load"}]]
-    each = [t["for_each_task"]["concurrency"] if "for_each_task" in t else 1 for t in after_load]
-    assert sum(each) == 5
+# Proves that both checks of gold also run after a failed load, which can leave a table empty or
+# without its tags.
+def test_gold_is_checked_after_every_load():
+    for name in ("check_gold_access", "check_gold"):
+        assert before(name) == ["load_gold"]
+        assert TASKS[name]["run_if"] == "ALL_DONE" and TASKS[name]["max_retries"] == 0
 
 
-# Proves which sizes fail: empty, too small and gone. A dimension with only its unknown member also
-# counts as empty. Growth, a small drop, the limit itself and a first run are fine.
+# Proves that a failed check fails the run. Only tasks that nothing waits for decide the result: on
+# 2026-12-29 check_gold_access failed, check_gold came after it, and the run succeeded.
+def test_nothing_waits_for_a_check_that_must_fail_the_run():
+    waited_for = {task for name in TASKS for task in before(name)}
+    assert not waited_for & {"check_entities", "check_gold_access", "check_gold"}
+
+
+# Proves that the job stays within the five tasks at a time of Free Edition. The busiest moments are
+# after silver (the entities, load_gold, the row of checks without a load) and after gold (entities
+# that are still busy, and the three tasks that wait for gold).
+def test_never_more_than_five_tasks_at_a_time():
+    entities = TASKS["check_entities"]["for_each_task"]["concurrency"]
+    after_silver = {name for name in TASKS if "load_silver" in before(name)}
+    after_gold = {name for name in TASKS if "load_gold" in before(name)}
+    assert after_silver == {"check_entities", "load_gold"}
+    assert entities + 1 + 1 <= 5
+    assert entities + len(after_gold) <= 5
+
+
+# Proves that a rebuilt gold table is noticed. All its tags are gone, and one line names the table.
+# The value of a tag counts too, and a tag too many is no problem.
+def test_a_table_without_its_tags_is_a_problem():
+    entity, city = ("gold", "f", "entity", "row_scope"), ("gold", "f", "city", "data_class")
+    wanted = {entity: "entity", city: "indirect"}
+    assert tag_problems(wanted, wanted | {("gold", "f", "x", "data_class"): "pii"}) == []
+    assert tag_problems(wanted, {}) == [
+        "f misses the tags of city (data_class), entity (row_scope)"
+    ]
+    assert tag_problems(wanted, wanted | {city: "pii"}) == [
+        "f misses the tags of city (data_class)"
+    ]
+
+
+# Proves that the filter must exist and must be ours. The expected values are compared with the
+# statement that makes the policy, so a change in policies.py cannot leave this check behind.
+def test_a_missing_or_changed_row_filter_is_a_problem():
+    good = {
+        "Policy Type": "ROW_FILTER",
+        "Function Name": "c.governance.may_see_entity",
+        "Match Columns": "has_tag_value('row_scope', 'entity') AS entity",
+        "To Principals": "account users",
+        "Except Principals": "owner",
+    }
+    statement = policies("c.governance", "c.silver", "c.gold", "owner")["c.gold", POLICY]
+    assert all(value in statement for name, value in good.items() if name != "Policy Type")
+
+    def problems_with(policy):
+        return filter_problems(policy, "c.governance.may_see_entity", "owner")
+
+    assert problems_with(good) == []
+    assert len(problems_with(None)) == 1
+    for name in good:
+        assert problems_with(good | {name: "other"}) == [
+            f"the row filter {POLICY} has another {name}"
+        ]
+
+
+# Proves which sizes fail: empty, too small and missing. A dimension with only its unknown member
+# also counts as empty. Growth, a small drop, the limit itself and a first run are fine.
 @pytest.mark.parametrize(
     ("now", "before", "expected"),
     [
@@ -64,19 +145,41 @@ def test_gold_sizes_are_checked_after_every_load():
         ({"f": 90}, {"f": 100}, []),
         ({"f": 89}, {"f": 100}, ["f has 89 rows, had 100"]),
         ({"f": 0}, {"f": 100}, ["f is empty, had 100 rows"]),
-        ({"dim": 1}, {}, ["dim is empty, had None rows"]),
+        ({"f": 1}, {}, ["f is empty, had None rows"]),
         ({"f": 5}, {}, []),
-        ({"f": 5}, {"f": 5, "old": 7}, ["old is gone, had 7 rows"]),
+        ({}, {"f": 5}, ["f does not exist, had 5 rows"]),
+        ({}, {}, ["f does not exist, had None rows"]),
     ],
 )
 def test_size_problems(now, before, expected):
-    assert size_problems(now, before, 10) == expected
+    assert size_problems(["f"], now, before, 10) == expected
 
 
-# Proves that a higher limit accepts a real drop and a removed table, but never an empty table.
+# Proves that a table that is not ours cannot fail the check, whether it is there now or was counted
+# before. On 2026-12-29, the event log of a pipeline was counted in an accepted run.
+def test_only_configured_tables_are_checked():
+    now, before = {"f": 5, "helper": 0}, {"f": 5, "event_log_1": 123}
+    assert size_problems(["f"], now, before, 10) == []
+
+
+# Proves that the list has every gold table that stores rows, and that a view without rows is left
+# out. The names of the metric views come from their files, so those must have the right names.
+def test_configured_tables_come_from_governance():
+    classes = load_governance(ROOT / "config", SOURCES).classes
+    views = {file.stem for file in (ROOT / "src" / "gold" / "metric_views").glob("*.yml")}
+    assert views == {"mv_claims_ratio"}
+    tables = configured_tables(classes, views)
+    assert {"dim_date", "dim_customer", "fact_claims", "kpi_claims_ratio"} < set(tables)
+    assert len(tables) == 10 and not views & set(tables)
+
+
+# Proves that a higher limit accepts a real drop, but never an empty or a missing table.
 def test_an_empty_table_is_never_accepted():
-    before = {"f": 100, "g": 100, "removed": 100}
-    assert size_problems({"f": 2, "g": 0}, before, 100) == ["g is empty, had 100 rows"]
+    before = {"f": 100, "g": 100, "h": 100}
+    assert size_problems(["f", "g", "h"], {"f": 2, "g": 0}, before, 100) == [
+        "g is empty, had 100 rows",
+        "h does not exist, had 100 rows",
+    ]
 
 
 # Proves that a bad run is not the measure for the next one. Otherwise the second run after a lost
@@ -92,8 +195,8 @@ def test_claims_ratio_waits_for_complete_data():
         "left": "{{tasks.check_waiting_snapshots.output.alert_state}}",
         "right": "OK",
     }
-    before = {d["task_key"]: d.get("outcome") for d in TASKS["check_claims_ratio"]["depends_on"]}
-    assert before == {"load": None, "all_days_loaded": "true"}
+    needs = {d["task_key"]: d.get("outcome") for d in TASKS["check_claims_ratio"]["depends_on"]}
+    assert needs == {"load_gold": None, "all_days_loaded": "true"}
 
 
 # Proves that the DBU alert measures compute. With the free Genie tokens in it, a day of asking
@@ -116,12 +219,11 @@ def test_query_alert_sends_counts_only():
 # Proves that the checks that need no load run one after the other, also when the one before failed.
 # Next to each other, they could be more tasks than Free Edition allows.
 @pytest.mark.parametrize(
-    ("name", "before"), [("check_queries", "check_dbus"), ("check_security", "check_queries")]
+    ("name", "previous"), [("check_queries", "check_dbus"), ("check_security", "check_queries")]
 )
-def test_checks_without_a_load_run_in_a_row(name, before):
-    task = TASKS[name]
-    assert [d["task_key"] for d in task["depends_on"]] == [before]
-    assert task["run_if"] == "ALL_DONE"
+def test_checks_without_a_load_run_in_a_row(name, previous):
+    assert before(name) == [previous]
+    assert TASKS[name]["run_if"] == "ALL_DONE"
 
 
 SECURITY = MONITORING["alerts"]["security_changes"]["query_text"]
@@ -193,7 +295,7 @@ def load_script(name):
 def test_report_names_failed_tasks():
     report = load_script("report_runs")
     tasks = [
-        {"task_key": "load", "state": {"result_state": "SUCCESS"}},
+        {"task_key": "load_gold", "state": {"result_state": "SUCCESS"}},
         {"task_key": "check_entities", "state": {"result_state": "FAILED"}},
         {"task_key": "check_claims_ratio", "state": {"result_state": "EXCLUDED"}},
     ]
@@ -208,6 +310,7 @@ def test_report_names_failed_tasks():
 # inside the pipeline multiply: (1 + 1) x (1 + 1) = 4 updates. With the default of 5 it would be 12.
 def test_a_permanent_error_stops_after_four_updates():
     text = (ROOT / "resources" / "pipelines.yml").read_text()
-    pipeline = yaml.safe_load(text)["resources"]["pipelines"]["insurance_lakehouse"]
-    inside = int(pipeline["configuration"]["pipelines.numUpdateRetryAttempts"])
-    assert (1 + TASKS["load"]["max_retries"]) * (1 + inside) == 4
+    pipelines = yaml.safe_load(text)["resources"]["pipelines"]
+    for task, key in LOADS.items():
+        inside = int(pipelines[key]["configuration"]["pipelines.numUpdateRetryAttempts"])
+        assert (1 + TASKS[task]["max_retries"]) * (1 + inside) == 4

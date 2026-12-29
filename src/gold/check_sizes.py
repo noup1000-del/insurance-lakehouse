@@ -1,30 +1,37 @@
 """Check that no gold table is empty or suddenly much smaller (ADR 0008, ADR 0009).
 
-Place in the flow: gold -> this check. Runs after the pipeline, as a task of the job load_and_check.
+Place in the flow: gold -> this check. A task of the job load_and_check.
 
 Why: when the pipeline is no longer exempt from the row filters, a refresh of a materialized view
 stores only the rows that the pipeline may see: none. We saw that in the test of ADR 0009. A wrong
 join can do the same.
 
 Steps:
-1. Count the rows of every gold table.
+1. Take the list of gold tables from config/governance.yml, and count their rows.
 2. Compare with the last run that was accepted. Problems are: no rows, a drop above the limit,
-   and a table that is gone.
+   and a table that does not exist.
 3. Store the counts in governance.gold_sizes, with whether this run was accepted.
 4. Fail when something is wrong.
 
 Why the last ACCEPTED run and not simply the previous one: after a bad run, the next one would
 compare small with small, and pass.
 
-Is the drop real, for example after an erasure of many people, or was a table removed on purpose?
-Run the job once with a higher limit:
+Why the list from the config and not every table in the schema: Databricks can put a table of its
+own there. On 2026-12-29 that was the event log of a pipeline, and its size means nothing. A new
+table cannot be forgotten: check_gold_access fails when a table in gold is not in governance.yml.
+
+Is the drop real, for example after an erasure of many people? Run the job once with a higher limit:
     databricks bundle run load_and_check --params max_gold_drop_percent=100
-A table without rows is never accepted.
+A table without rows is never accepted. A table removed on purpose also leaves governance.yml, and
+is then no longer checked.
 
 Exam §4: monitoring data quality. Exam §8: parameter overrides.
 """
 
 import argparse
+import sys
+from collections.abc import Iterable
+from pathlib import Path
 
 # Restricted like the rest of the schema governance, although it only holds counts.
 SIZES_TABLE = """
@@ -52,17 +59,23 @@ def counts_sql(schema: str, tables: list[str]) -> str:
     )
 
 
+def configured_tables(classified: Iterable[tuple[str, str, str]], views: set[str]) -> list[str]:
+    """The gold tables of governance.yml. Without the metric views: those store no rows."""
+    return sorted({table for layer, table, _ in classified if layer == "gold"} - views)
+
+
 def size_problems(
-    now: dict[str, int], before: dict[str, int], max_drop_percent: float
+    tables: list[str], now: dict[str, int], before: dict[str, int], max_drop_percent: float
 ) -> list[str]:
-    """What is wrong, in words. Without an earlier run, only an empty table is a problem."""
+    """What is wrong, in words. Without an earlier run, a table must only exist and have rows.
+
+    Looks only at `tables`. An earlier run can have counted others, and those do not matter.
+    """
     found = []
-    for table in sorted(now | before):
+    for table in tables:
         rows, old = now.get(table), before.get(table)
         if rows is None:
-            if max_drop_percent >= 100:
-                continue  # removed on purpose, and accepted with the parameter
-            found.append(f"{table} is gone, had {old} rows")
+            found.append(f"{table} does not exist, had {old} rows")
         elif rows <= 1:
             # A dimension always has its unknown member (-1), so one row also means empty.
             found.append(f"{table} is empty, had {old} rows")
@@ -74,28 +87,40 @@ def size_problems(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Check the sizes of the gold tables.")
     # All values come from resources/monitoring.yml.
+    parser.add_argument("--root", type=Path, required=True, help="folder with src/ and config/")
     parser.add_argument("--catalog", required=True)
     parser.add_argument("--gold-schema", required=True)
     parser.add_argument("--governance-schema", required=True)
     parser.add_argument("--max-drop-percent", type=float, required=True)
     args = parser.parse_args()
+
+    # A job does not add src/ to the Python path, as root_path does for a pipeline.
+    sys.path.insert(0, str(args.root / "src"))
     from pyspark.sql import SparkSession
+
+    from common.domains import load_domains
+    from governance.classification import load_governance
+
+    config = args.root / "config"
+    governance = load_governance(config, load_domains(config / "domains.yml"))
+    # One file per metric view, and the file has the name of the view
+    views = {file.stem for file in (args.root / "src" / "gold" / "metric_views").glob("*.yml")}
+    tables = configured_tables(governance.classes, views)
 
     spark = SparkSession.builder.getOrCreate()
     sizes = f"{args.catalog}.{args.governance_schema}.gold_sizes"
     spark.sql(SIZES_TABLE.format(table=sizes))
-    # Asks Databricks and not the config, so a new table is checked by itself. Metric views store no
-    # rows, and the internal tables of the pipeline are the same data again.
-    tables = spark.sql(f"""
+    # Only count what exists: a query on a missing table would fail without naming the others.
+    rows = spark.sql(f"""
         SELECT table_name FROM {args.catalog}.information_schema.tables
-        WHERE table_schema = '{args.gold_schema}' AND table_type <> 'METRIC_VIEW'
-          AND NOT startswith(table_name, '__materialization_')""").collect()
-    if not tables:
+        WHERE table_schema = '{args.gold_schema}'""").collect()
+    existing = [table for table in tables if table in {row.table_name for row in rows}]
+    if not existing:
         raise RuntimeError(f"No tables in {args.catalog}.{args.gold_schema}")
-    counts = counts_sql(f"{args.catalog}.{args.gold_schema}", [row.table_name for row in tables])
+    counts = counts_sql(f"{args.catalog}.{args.gold_schema}", existing)
     now = {row.table_name: row.row_count for row in spark.sql(counts).collect()}
     before = {r.table_name: r.row_count for r in spark.sql(last_accepted_sql(sizes)).collect()}
-    found = size_problems(now, before, args.max_drop_percent)
+    found = size_problems(tables, now, before, args.max_drop_percent)
     values = ", ".join(f"('{table}', {rows})" for table, rows in now.items())
     # current_timestamp() is the same for all rows of one statement, so it identifies the run.
     spark.sql(f"""

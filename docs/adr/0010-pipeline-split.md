@@ -1,6 +1,6 @@
 # ADR 0010: one pipeline per layer
 
-- **Status:** Proposed. Tested on 2026-12-29: all four conditions for option C are met. Waits for the decision, nothing is built
+- **Status:** Accepted on 2026-12-29: option C, after the test. Deployed to dev, and the 37 tables moved, on 2026-12-29
 - **Date:** 2026-12-29
 
 ## Context
@@ -33,9 +33,9 @@ Three facts shape the choice:
 | A mistake in silver repeats | Everything | Bronze and silver | Only silver |
 | Silver can be refreshed or checked without bronze | By naming its tables | By naming its tables | Yes |
 
-## Proposal
+## Decision
 
-**Option C**, if the test succeeds. Each layer can then be run, repaired and checked by itself, and the boundary is the same as that of the schemas and the rights.
+**Option C.** Each layer can then be run, repaired and checked by itself, and the boundary is the same as that of the schemas and the rights.
 
 **What it costs, honestly:** B gives the largest part of the gain, a separate gold, for half of the extra starts and without touching a checkpoint. C is worth the difference because moving costs little now: prod is empty and dev can be rebuilt. After the first prod deploy, C would mean moving 26 streaming tables with real history.
 
@@ -196,7 +196,7 @@ On 2026-12-29, with [experiments/pipeline_split](../../experiments/pipeline_spli
 **What to remember:**
 
 - **Never add an append-only streaming table to silver** that reads `checked_events`: `recheck_quality.py` would double it. AUTO CDC is safe, because it knows the keys.
-- **Free Edition can refuse a pipeline** with `RESOURCE_EXHAUSTED`, after many starts in a short time. It happened at step 9, never in the job, and lasted about 10 minutes. It ended within a minute after the SQL warehouse had stopped, so the limit probably counts all serverless compute together. That is not proven. In the daily job, `check_dbus` starts the warehouse next to the load. The retry after 5 minutes may then not be enough: watch this in the first runs.
+- **Free Edition can refuse a pipeline** with `RESOURCE_EXHAUSTED`, after many starts in a short time. It happened at step 9, never in the job, and lasted about 10 minutes. It ended within a minute after the SQL warehouse had stopped, so the limit probably counts all serverless compute together. That is not proven. In the daily job, `check_dbus` starts the warehouse next to the load. The retry was 5 minutes then, and is now 15. Watch this in the first runs.
 
 **DBUs:** the system table had no usage of that day yet when the test ended, so the actual number is still open. Calculated: 10 to 14, more than the estimate of 6 to 9.
 
@@ -206,6 +206,44 @@ On 2026-12-29, with [experiments/pipeline_split](../../experiments/pipeline_spli
 | 26 pipeline updates, at 0.24 to 0.38 | 6 to 10 |
 
 The delete test cost the most extra: it needed several attempts because of the refusals and the name conflict.
+
+## What is built
+
+- **Three pipelines** in [pipelines.yml](../../resources/pipelines.yml). Each gets only the settings that its own files read.
+- **Three tasks in a row** in [monitoring.yml](../../resources/monitoring.yml): `load_bronze`, `load_silver`, `load_gold`. Each has one retry, 15 minutes after the start of the first try, because a refused start lasted about 10. Inside each pipeline, the retries stay at 1.
+- **`check_gold_access`** ([code](../../src/governance/check_gold_access.py)) fails the job when a gold table misses a tag, or when the row filter is gone or changed. It runs right after gold, also after a failed load.
+- **The default schema of all three pipelines is `bronze`**, because that is where their event logs go. See the first run below.
+
+**The check reports, it does not close.** A gold table that is made again can be read without its filter until the check has failed and somebody has run `deploy_views`. To really close it, gold needs rights per table, as silver has ([ADR 0009](0009-access-and-masking.md), decision 8): then a new table has no reader. See the [backlog](../backlog.md).
+
+**Tested on 2026-12-29, without touching the tables of dev:**
+
+| Test | Result |
+|---|---|
+| The real code in three temporary pipelines, `--validate-only`, reading the real layer below | All three succeed, in 43 to 68 seconds |
+| The check on the real gold | Passes |
+| The check on copies without tags and filter | Fails, and names all nine tables with a column `entity`, and the filter |
+| Tags and filter put back, then one table dropped and made again | Fails for that table only |
+| The check with another exempt identity | Fails |
+
+The copies had no metric view, which the check also reported.
+
+## The move in dev, on 2026-12-29
+
+- **All 37 statements succeeded.** Every table had the right pipeline, and no row count differed, both after the move and after the first run of the job.
+- **The checkpoints moved along, except for three flows.** All others kept their flow ID and read no old rows. The three `claim_status` flows read the whole change feed again and wrote the same 2,134 versions: no harm, because AUTO CDC knows the keys. The cause is the first mistake below.
+- **The first run took 621 seconds,** with every load succeeding at the first try: bronze 182, silver 222, gold 182.
+
+**It also showed two mistakes in our code:**
+
+| Mistake | Effect | Fix |
+|---|---|---|
+| The default schema of the gold pipeline was `gold` | The event log of a pipeline is a table in its default schema. So `gold` got a table `event_log_...`, where the groups have `SELECT` on the schema. `check_gold_access` failed on it. Silver had the same, without a right on the schema. **A flow without a schema in its name also gets the default schema:** `bronze.claim_status_life` became `silver.claim_status_life`, a new flow with a new checkpoint | Default schema `bronze` for all three. Tested: at the next run, the event log moves along by itself, and nothing stays behind. The three flows get their old names back |
+| `check_gold` came after `check_gold_access` | Only the last tasks of a job decide its result. The failed check was followed by a successful one, so the run succeeded, without an email | Both checks directly after `load_gold`. `check_entities` runs two entities at a time instead of three, to stay within five tasks |
+
+**The second run, with both fixes:** all tasks succeeded, in 595 seconds. Every row count was the same as before the move. The event logs are in `bronze`. The three flows found their old checkpoints and wrote nothing. `deploy_views` had no tag and no right to repair, and all 97 data tests passed.
+
+The first run also stored the size of the event log in `governance.gold_sizes`. `check_gold` therefore now looks only at the gold tables of `governance.yml` ([ADR 0008](0008-daily-job.md)).
 
 ## References
 

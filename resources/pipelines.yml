@@ -1,23 +1,44 @@
-# The pipeline that builds the tables of all layers.
+# The three pipelines that build the tables, one per layer (ADR 0010).
 #
-# Place in the flow: landing -> bronze -> quality gate -> silver -> gold. This file says how
-# the pipeline runs; the tables themselves are in src/. See ADR 0002.
+# Place in the flow:
+#   landing -> [insurance_bronze: raw events + quality gate] -> [insurance_silver] -> [insurance_gold]
+# This file says how the pipelines run; the tables themselves are in src/.
+#
+# Why three: each layer can be run, repaired and checked by itself. A mistake in gold does not load bronze
+# and silver again.
+#
+# Gotchas:
+# - Within one pipeline, Databricks derives the order from the queries. Between pipelines it does not: only
+#   the job load_and_check runs them in the right order (resources/monitoring.yml).
+# - Free Edition allows one active pipeline per type, so they may never run at the same time.
+# - A table belongs to one pipeline. A second pipeline that defines the same table is refused.
+#
+# The options are explained at the first pipeline. The other two only explain what differs.
 #
 # Exam §8: bundle resources. Exam §1: Lakeflow Pipelines.
 resources:
   pipelines:
-    # One pipeline for all layers: Free Edition allows one active pipeline per type (ADR 0002)
+    # Bronze and the quality gate. Never change this key: it was the pipeline for all layers, and it still
+    # owns bronze and the Auto Loader checkpoints. With another key, the bundle would delete it and make a
+    # new one that owns nothing (tested, ADR 0010). The name below is only what people see.
     insurance_lakehouse:
-      # The name in the workspace. The key above is only the name inside this bundle.
-      name: insurance_lakehouse
+      name: insurance_bronze
       # Default catalog and schema: a table name without them ends up here. That is why the code can
       # say `bronze.raw_events` and still write to the right environment.
       catalog: ${var.catalog}
       # Refers to the schema resource and not to a plain name, so that the bundle creates the schema
       # first.
+      # Gotcha: the event log of a pipeline is a table in this schema. It must stay in bronze, for all
+      # three: only the owner can read there. In gold, every group would inherit SELECT on it (ADR 0010).
+      # Gotcha: a flow whose name has no schema gets this one, such as bronze.claim_status_life. So with
+      # another default schema it is a new flow, and reads its source from the beginning (seen in dev).
       schema: ${resources.schemas.bronze.name}
       # Databricks chooses and scales the compute. Free Edition has no other option.
       serverless: true
+      # When the bundle deletes this pipeline, for example because its key changed, its tables stay. The
+      # docs contradict each other about the default, so we do not depend on it (ADR 0010).
+      # Gotcha: a delete uses the value of the last deployment, not the one in this file.
+      cascade_on_destroy: false
       # Triggered: load what is new, then stop. `true` would keep running and use quota all day.
       # Exam §5: cost (triggered versus continuous).
       continuous: false
@@ -27,8 +48,8 @@ resources:
       # The files that define tables and flows. Databricks runs every file it finds here, reads which
       # table depends on which, and derives the order from that. The helper modules next to
       # transformations/ are only imported, and explorations/ holds queries to run by hand.
-      # One line per layer, because Databricks refuses src/*/transformations/**: a glob is a file, or a
-      # folder that ends in /**. A unit test fails if a layer is missing here.
+      # One line per folder, because Databricks refuses src/*/transformations/**: a glob is a file, or a
+      # folder that ends in /**. A unit test fails if a folder is missing, or is in two pipelines.
       # Gotcha: a file may move or get another name, but a flow may not. Its progress (checkpoint)
       # belongs to the name of the flow, not to the file.
       libraries:
@@ -36,22 +57,60 @@ resources:
             include: ../src/bronze/transformations/**
         - glob:
             include: ../src/quality/transformations/**
-        - glob:
-            include: ../src/silver/transformations/**
-        - glob:
-            include: ../src/gold/transformations/**
-      # Values for the code, read with spark.conf.get(). This keeps names and paths out of src/.
+      # Values for the code, read with spark.conf.get(). This keeps names and paths out of src/. Each
+      # pipeline gets only what its own files read, and a unit test compares the two.
       configuration:
         # How often Databricks starts a failed update again by itself, when a job started it. The default is
         # 5, and in our test it also did that for a mistake that can never succeed: a missing table. The
-        # job retries the load once more (resources/monitoring.yml), so 5 would give 12 updates.
+        # job retries each load once more (resources/monitoring.yml), so 5 would give 12 updates.
         pipelines.numUpdateRetryAttempts: "1"
         insurance.landing_path: /Volumes/${var.catalog}/${var.landing_schema}/${resources.volumes.landing_files.name}
         insurance.bronze_schema: ${resources.schemas.bronze.name}
         insurance.quarantine_schema: ${resources.schemas.quarantine.name}
+        insurance.config_path: ${workspace.file_path}/config
+
+    # Silver reads bronze.checked_events as a stream and bronze.snapshot_days as a batch. Both are ordinary
+    # Delta tables from here: silver sees them as the last bronze run left them. Started by hand without
+    # bronze, it finds nothing new, gives no error, and catches up on the next run.
+    # Gotcha: never add a streaming table here that only appends rows from checked_events. A full refresh
+    # of the gate (scripts/recheck_quality.py) would give it every row twice. AUTO CDC knows the keys.
+    insurance_silver:
+      name: insurance_silver
+      catalog: ${var.catalog}
+      schema: ${resources.schemas.bronze.name}   # for the event log. The code names silver itself
+      serverless: true
+      cascade_on_destroy: false
+      continuous: false
+      root_path: ../src
+      libraries:
+        - glob:
+            include: ../src/silver/transformations/**
+      configuration:
+        pipelines.numUpdateRetryAttempts: "1"
+        insurance.bronze_schema: ${resources.schemas.bronze.name}
         insurance.silver_schema: ${resources.schemas.silver.name}
-        insurance.gold_schema: ${resources.schemas.gold.name}
         insurance.governance_schema: ${resources.schemas.governance.name}
         # Only the name of the scope. The key itself is read with secret() when a query runs.
         insurance.secret_scope: ${var.secret_scope}
+        insurance.config_path: ${workspace.file_path}/config
+
+    # Gold has only materialized views, so it has no checkpoints. It also reads bronze.checked_events, for
+    # the erasure requests. It reads silver through the masks and row filters, so it must run as the
+    # identity that they exempt (pipeline_identity in databricks.yml), or it would store *** and no rows.
+    insurance_gold:
+      name: insurance_gold
+      catalog: ${var.catalog}
+      schema: ${resources.schemas.bronze.name}   # for the event log. The code names gold itself
+      serverless: true
+      cascade_on_destroy: false
+      continuous: false
+      root_path: ../src
+      libraries:
+        - glob:
+            include: ../src/gold/transformations/**
+      configuration:
+        pipelines.numUpdateRetryAttempts: "1"
+        insurance.bronze_schema: ${resources.schemas.bronze.name}
+        insurance.silver_schema: ${resources.schemas.silver.name}
+        insurance.gold_schema: ${resources.schemas.gold.name}
         insurance.config_path: ${workspace.file_path}/config
