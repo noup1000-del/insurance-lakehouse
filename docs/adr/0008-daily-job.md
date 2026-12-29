@@ -49,7 +49,7 @@ It is defined in [monitoring.yml](../../resources/monitoring.yml).
 
 | Task | Retries | Why |
 |---|---|---|
-| `load_bronze`, `load_silver`, `load_gold` ([ADR 0010](0010-pipeline-split.md)) | 1 each, at least 5 minutes after the start of the first try | A start that Free Edition refuses, a temporary serverless problem, or another update that is still running. Trying again is safe: checkpoints remember what was loaded |
+| `load_bronze`, `load_silver`, `load_gold` ([ADR 0010](0010-pipeline-split.md)) | 1 each, at least 15 minutes after the start of the first try | A start that Free Edition refuses, a temporary serverless problem, or another update that is still running. Trying again is safe: checkpoints remember what was loaded |
 | Update inside each load | 1 (`pipelines.numUpdateRetryAttempts`) | See below. The default is 5 |
 | `check_entities`, `check_gold_access`, `check_gold` | 0, with `disable_auto_optimization` | The same data gives the same answer |
 | Alerts and If/Else | Not set | An alert that cannot run is a failure we want to see |

@@ -196,7 +196,7 @@ On 2026-12-29, with [experiments/pipeline_split](../../experiments/pipeline_spli
 **What to remember:**
 
 - **Never add an append-only streaming table to silver** that reads `checked_events`: `recheck_quality.py` would double it. AUTO CDC is safe, because it knows the keys.
-- **Free Edition can refuse a pipeline** with `RESOURCE_EXHAUSTED`, after many starts in a short time. It happened at step 9, never in the job, and lasted about 10 minutes. It ended within a minute after the SQL warehouse had stopped, so the limit probably counts all serverless compute together. That is not proven. In the daily job, `check_dbus` starts the warehouse next to the load. The retry after 5 minutes may then not be enough: watch this in the first runs.
+- **Free Edition can refuse a pipeline** with `RESOURCE_EXHAUSTED`, after many starts in a short time. It happened at step 9, never in the job, and lasted about 10 minutes. It ended within a minute after the SQL warehouse had stopped, so the limit probably counts all serverless compute together. That is not proven. In the daily job, `check_dbus` starts the warehouse next to the load. The retry was 5 minutes then, and is now 15. Watch this in the first runs.
 
 **DBUs:** the system table had no usage of that day yet when the test ended, so the actual number is still open. Calculated: 10 to 14, more than the estimate of 6 to 9.
 
@@ -210,7 +210,7 @@ The delete test cost the most extra: it needed several attempts because of the r
 ## What is built
 
 - **Three pipelines** in [pipelines.yml](../../resources/pipelines.yml). Each gets only the settings that its own files read.
-- **Three tasks in a row** in [monitoring.yml](../../resources/monitoring.yml): `load_bronze`, `load_silver`, `load_gold`. Each has one retry, 5 minutes after the start of the first try, for a refused start. Inside each pipeline, the retries stay at 1.
+- **Three tasks in a row** in [monitoring.yml](../../resources/monitoring.yml): `load_bronze`, `load_silver`, `load_gold`. Each has one retry, 15 minutes after the start of the first try, because a refused start lasted about 10. Inside each pipeline, the retries stay at 1.
 - **`check_gold_access`** ([code](../../src/governance/check_gold_access.py)) fails the job when a gold table misses a tag, or when the row filter is gone or changed. It runs right after gold, also after a failed load.
 
 **The check reports, it does not close.** A gold table that is made again can be read without its filter until the check has failed and somebody has run `deploy_views`. To really close it, gold needs rights per table, as silver has ([ADR 0009](0009-access-and-masking.md), decision 8): then a new table has no reader. See the [backlog](../backlog.md).

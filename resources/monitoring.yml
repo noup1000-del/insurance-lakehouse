@@ -70,16 +70,16 @@ resources:
         - task_key: load_bronze
           pipeline_task:
             pipeline_id: ${resources.pipelines.insurance_lakehouse.id}   # its name is insurance_bronze
-          # One more try after 5 minutes, counted from the start of the failed one. The pipeline itself
+          # One more try after 15 minutes, counted from the start of the failed one. The pipeline itself
           # already retries temporary errors within an update. This is for what falls outside that: an
           # update that could not start, because another one was running or because Free Edition refused
-          # the compute (RESOURCE_EXHAUSTED, seen in the test of ADR 0010). A refused start fails at once, so
-          # then these are 5 real minutes. In that test it once lasted about 10, so this can be too short.
+          # the compute (RESOURCE_EXHAUSTED, seen in the test of ADR 0010). In that test a
+          # refusal lasted about 10 minutes, so a shorter wait could be refused again.
           # Trying again is safe: the checkpoints remember what was loaded. A mistake in the code costs 4
           # updates at most: 2 tries, with 1 retry each inside the pipeline
           # (pipelines.numUpdateRetryAttempts in pipelines.yml). The next layers do not start then.
           max_retries: 1
-          min_retry_interval_millis: 300000
+          min_retry_interval_millis: 900000
 
         - task_key: load_silver
           depends_on:
@@ -87,7 +87,7 @@ resources:
           pipeline_task:
             pipeline_id: ${resources.pipelines.insurance_silver.id}
           max_retries: 1   # see load_bronze
-          min_retry_interval_millis: 300000
+          min_retry_interval_millis: 900000
 
         - task_key: load_gold
           depends_on:
@@ -95,7 +95,7 @@ resources:
           pipeline_task:
             pipeline_id: ${resources.pipelines.insurance_gold.id}
           max_retries: 1   # see load_bronze
-          min_retry_interval_millis: 300000
+          min_retry_interval_millis: 900000
 
         - task_key: check_entities
           depends_on:

@@ -64,8 +64,8 @@ def test_schedule_leaves_the_pause_to_the_target():
 def test_only_the_loads_are_retried():
     for name in LOADS:
         assert TASKS[name]["max_retries"] == 1
-        # Free Edition can refuse a start for some minutes. An immediate retry would be refused too.
-        assert TASKS[name]["min_retry_interval_millis"] >= 180_000
+        # Free Edition once refused a start for about 10 minutes. An earlier retry would fail too.
+        assert TASKS[name]["min_retry_interval_millis"] == 15 * 60 * 1000
     check = TASKS["check_entities"]["for_each_task"]["task"]
     assert check["max_retries"] == 0 and check["disable_auto_optimization"] is True
 

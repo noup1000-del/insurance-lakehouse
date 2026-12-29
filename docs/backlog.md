@@ -21,7 +21,7 @@ Decisions and work that are planned but not started.
 [ADR 0010](adr/0010-pipeline-split.md): three pipelines, for bronze with the gate, silver, and gold. The code is built.
 
 - **Move dev**, after approval of `bundle plan`, the list of tables and the `ALTER` statements. Until then, do not deploy this code to dev by hand: an update of bronze would mark the tables of silver and gold as inactive.
-- **After the move:** run the job, `deploy_views` and all data tests, and compare the number of rows. Watch the first runs for a refused start (`RESOURCE_EXHAUSTED`): the retry after 5 minutes can be too short.
+- **After the move:** run the job, `deploy_views` and all data tests, and compare the number of rows. Watch the first runs for a refused start (`RESOURCE_EXHAUSTED`); the retry comes after 15 minutes.
 - **Fill in the actual DBUs of the test** in ADR 0010: query 1 of [monitoring.sql](../src/explorations/monitoring.sql), the pipelines and the job with `split_` in their name.
 - **Before the groups get members: rights per table in gold**, as in silver. `check_gold_access` notices a table without its row filter, but the table stays readable until `deploy_views` has run.
 

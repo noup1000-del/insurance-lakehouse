@@ -78,7 +78,7 @@ Defined in [monitoring.yml](../resources/monitoring.yml). Why it works this way,
 
 | Task | Runs | Result |
 |---|---|---|
-| `load_bronze`, `load_silver`, `load_gold` | First, one after the other | One update of each pipeline, in standard performance mode. One retry each, after 5 minutes |
+| `load_bronze`, `load_silver`, `load_gold` | First, one after the other | One update of each pipeline, in standard performance mode. One retry each, after 15 minutes |
 | `check_entities` | After `load_silver`, once per entity | [check_entity.py](../src/silver/check_entity.py) **fails the run** when keys are lost or added, or when an entity is behind the others |
 | `check_gold_access` | After `load_gold`, also when that failed | [check_gold_access.py](../src/governance/check_gold_access.py) **fails the run** when a gold table misses its tags, or the row filter is gone or changed. **Repair it with `deploy_views`**: until then, readers can see all entities in that table |
 | `check_gold` | After `check_gold_access`, also when that failed | [check_sizes.py](../src/gold/check_sizes.py) **fails the run** when a gold table is empty or more than `max_gold_drop_percent` smaller |
