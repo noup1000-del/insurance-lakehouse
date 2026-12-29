@@ -12,7 +12,7 @@ Where this project covers the objectives of the [Databricks Certified Data Engin
 
 **How to read a row:** file → function, table or flow. "Proven by" names the data test in `tests/data/`. *(unit)* is a test that runs without Databricks, and – means that no test covers it. *(check)* = we have not confirmed that it works on Free Edition.
 
-## Where we stand (2026-12-28)
+## Where we stand (2026-12-29)
 
 All 45 objectives of the guide have a row below. Check two weeks before the exam that the guide is still the current version on the [certification page](https://www.databricks.com/learn/certification/data-engineer-professional).
 
@@ -21,13 +21,13 @@ All 45 objectives of the guide have a row below. Check two weeks before the exam
 | §1 | 23% | 7 | 1 | 0 | 4 | 0 |
 | §2 | 12% | 1 | 1 | 2 | 0 | 1 |
 | §3 | 12% | 3 | 0 | 1 | 0 | 0 |
-| §4 | 10% | 4 | 1 | 0 | 0 | 0 |
+| §4 | 10% | 5 | 0 | 0 | 0 | 0 |
 | §5 | 15% | 6 | 0 | 0 | 0 | 0 |
 | §6 | 8% | 2 | 3 | 0 | 0 | 0 |
 | §7 | 5% | 2 | 0 | 0 | 0 | 0 |
 | §8 | 10% | 2 | 1 | 0 | 1 | 0 |
 | §9 | 5% | 2 | 0 | 0 | 0 | 0 |
-| **Total** | 100% | **29** | **7** | **3** | **5** | **1** |
+| **Total** | 100% | **30** | **6** | **3** | **5** | **1** |
 
 ## Order of work
 
@@ -37,7 +37,7 @@ Every open objective that Free Edition can run belongs to one package. We build 
 |---|---|---|---|
 | 1. Daily job and monitoring | Done | 0 | - |
 | 2. Cost and performance, on dev data | Done | 0 | - |
-| 3. Governance | The rest of §6: tokenization, Data Classification, erasure; the security alert of §4 | 4 | The erasure job waits for the VACUUM check |
+| 3. Governance | The rest of §6: tokenization, Data Classification, erasure | 3 | The erasure job waits for the VACUUM check |
 | 4. Prod deploy | §8 CI/CD and Git folders | 1 | The VACUUM check, from 2027-01-02 |
 | 5. Silver and gold extras | §1 test functions; §3 AI functions | 2 | - |
 | 6. Sharing and federation | §2 OpenSharing, federation | 2 | - |
@@ -97,10 +97,10 @@ Details the guide asks for that a row below does not show yet. They do not chang
 
 | Objective | Implemented in | Proven by | Status |
 |---|---|---|---|
-| System tables: billing, compute, access, lakeflow | [monitoring.sql](../src/explorations/monitoring.sql) → queries 1 to 3 and 5 to 9. Not on Free Edition: `billing.list_prices`, `access.table_lineage`; `compute.clusters` is empty | – | covered |
+| System tables: billing, compute, access, lakeflow | [monitoring.sql](../src/explorations/monitoring.sql) → queries 1 to 3 and 5 to 10. Not on Free Edition: `billing.list_prices`, `access.table_lineage`; `compute.clusters` is empty | – | covered |
 | REST API, CLI and SDK for monitoring | [report_runs.py](../scripts/report_runs.py) → `job_runs`, `pipeline_updates` | [test_jobs](../tests/test_jobs.py) → `test_report_names_failed_tasks` *(unit)* | covered |
 | Pipeline event log | [monitoring.sql](../src/explorations/monitoring.sql) → query 4; [debug_pipeline.sql](../src/explorations/debug_pipeline.sql) → queries 1 and 2 | [test_quality_gate](../tests/data/test_quality_gate.py) → `test_event_log_has_no_personal_data` | covered |
-| Alerts: data quality, business metrics, cost, queries, security, job branching | [monitoring.yml](../resources/monitoring.yml) → `waiting_snapshots`, `claims_ratio`, `daily_dbus`, `query_health`. To do: a security alert. Study: quality of AI agents | [test_jobs](../tests/test_jobs.py) → `test_claims_ratio_waits_for_complete_data`, `test_query_alert_sends_counts_only` *(unit)* | partly |
+| Alerts: data quality, business metrics, cost, queries, security, job branching | [monitoring.yml](../resources/monitoring.yml) → `waiting_snapshots`, `claims_ratio`, `daily_dbus`, `query_health`, `security_changes` (audit log). Study: quality of AI agents | [test_jobs](../tests/test_jobs.py) → `test_claims_ratio_waits_for_complete_data`, `test_query_alert_sends_counts_only`, `test_security_alert_misses_no_events` *(unit)* | covered |
 | Jobs UI and Jobs API | [jobs-ui.md](../exercises/jobs-ui.md); [report_runs.py](../scripts/report_runs.py) → `job_runs` | Exercise done 2026-12-28 | covered |
 
 ## §5 Cost and performance optimization (15%)
@@ -118,7 +118,7 @@ Details the guide asks for that a row below does not show yet. They do not chang
 
 | Objective | Implemented in | Proven by | Status |
 |---|---|---|---|
-| Least privilege, on data and workspace resources | [ADR 0007](adr/0007-ci-cd.md): rights of `ci-validate` and the warehouse, set by hand. Data: [unity_catalog.yml](../resources/unity_catalog.yml) → `grants`, to a group per role; [setup_access.py](../scripts/setup_access.py) → `create_groups` | [test_governance_tables](../tests/data/test_governance_tables.py) → `test_only_our_groups_have_rights` | covered |
+| Least privilege, on data and workspace resources | [ADR 0007](adr/0007-ci-cd.md): rights of `ci-validate` and the warehouse, set by hand. Data: [unity_catalog.yml](../resources/unity_catalog.yml) → `grants`, to a group per role; per table in silver: [grants.py](../src/governance/grants.py) → `silver_readers_of`; [setup_access.py](../scripts/setup_access.py) → `create_groups` | [test_governance_tables](../tests/data/test_governance_tables.py) → `test_only_our_groups_have_rights` | covered |
 | ABAC with governed tags | Tags: [setup_access.py](../scripts/setup_access.py) → `create_tags`. Masks and row filters: [policies.py](../src/governance/policies.py) → `policies`, `function_statements` ([ADR 0009](adr/0009-access-and-masking.md)) | [test_governance_tables](../tests/data/test_governance_tables.py) → `test_policies_equal_the_code`; with a second identity: [run_experiment.py](../experiments/governance/run_experiment.py) → `run_tests` | covered |
 | Anonymization and pseudonymization: hashing, tokenization, suppression, generalization | [tables.py](../src/silver/tables.py) → `erasure_hash` (hashing); [gold.yml](../config/gold.yml) → no names or contact details (suppression), `birth_year` (generalization); [policies.py](../src/governance/policies.py) → `mask_text`, `mask_date`; class `indirect` for pseudonyms. To do: tokenization | [test_gold](../tests/test_gold.py) → `test_no_direct_personal_data` *(unit)* | partly |
 | PII detection and masking, batch and streaming | [classification.py](../src/governance/classification.py) → `problems`: fails on a column without a class; masks on streaming tables: `mask_pii`. To do: Data Classification *(check)* | [test_governance_tables](../tests/data/test_governance_tables.py) → `test_every_real_column_is_classified` | partly |
@@ -129,7 +129,7 @@ Details the guide asks for that a row below does not show yet. They do not chang
 | Objective | Implemented in | Proven by | Status |
 |---|---|---|---|
 | Tags and comments | [unity_catalog.yml](../resources/unity_catalog.yml) → `comment` per schema and volume. Tags: [governance.yml](../config/governance.yml), [classification.py](../src/governance/classification.py) → `tag_statements` | [test_governance_tables](../tests/data/test_governance_tables.py) → `test_tags_equal_the_classes` | covered |
-| Permission inheritance | [unity_catalog.yml](../resources/unity_catalog.yml) → `grants` on a schema, inherited by its tables | [test_governance_tables](../tests/data/test_governance_tables.py) → `test_only_our_groups_have_rights` | covered |
+| Permission inheritance | [unity_catalog.yml](../resources/unity_catalog.yml) → `grants` on a schema, inherited by its tables. Where that is too much: [grants.py](../src/governance/grants.py) → `grant_statements` | [test_governance_tables](../tests/data/test_governance_tables.py) → `test_only_our_groups_have_rights` | covered |
 
 ## §8 Debugging and deploying (10%)
 

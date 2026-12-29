@@ -5,7 +5,7 @@
 #   load --+--> check_entities (For Each: life, syariah, general)
 #          +--> check_gold
 #          +--> check_waiting_snapshots --> all_days_loaded? --yes--> check_claims_ratio
-#   check_dbus --> check_queries (need no load)
+#   check_dbus --> check_queries --> check_security (need no load)
 #
 # Steps:
 # 1. `load` runs one update of the pipeline.
@@ -16,6 +16,7 @@
 # 6. ... `check_claims_ratio` compares the claims ratio with the limit of the business.
 # 7. `check_dbus` compares the compute use of yesterday with a limit.
 # 8. `check_queries` does the same for slow and failed queries on the SQL warehouse.
+# 9. `check_security` reports every change of yesterday in who may see what.
 #
 # Gotcha: an alert task succeeds, also when its alert is triggered. It only fails when the query fails.
 # So an alert never fails the load, and a task that must react to it reads `alert_state`.
@@ -179,6 +180,17 @@ resources:
             warehouse_id: ${var.warehouse_id}
             subscribers:
               - user_name: ${workspace.current_user.userName}
+
+        # The last in the row of checks that need no load, for the same reason as check_queries.
+        - task_key: check_security
+          depends_on:
+            - task_key: check_queries
+          run_if: ALL_DONE
+          alert_task:
+            alert_id: ${resources.alerts.security_changes.id}
+            warehouse_id: ${var.warehouse_id}
+            subscribers:
+              - user_name: ${workspace.current_user.userName}
       environments:
         - environment_key: default
           spec:
@@ -326,6 +338,89 @@ resources:
         Yesterday, queries on the SQL warehouse were slow or failed too often: {{QUERY_RESULT_TABLE}}
         Query 9 in src/explorations/monitoring.sql shows which ones. Open them in the query history.
         The limits are slow_query_seconds and failed_query_limit in databricks.yml.
+      schedule:
+        pause_status: PAUSED
+        quartz_cron_schedule: "0 0 7 * * ?"
+        timezone_id: Asia/Jakarta
+
+    # Every change in who may see what (ADR 0009). One removed tag or one extra grant can open personal
+    # data without any error, so a change must never go unnoticed.
+    security_changes:
+      display_name: "Insurance lakehouse (${bundle.target}): access rules changed"
+      warehouse_id: ${var.warehouse_id}
+      # Reads the audit log: Databricks writes a row for every action, also when it comes from the UI.
+      # - Nobody is left out, also not the identity that deploys: it has the most rights, so a stolen
+      #   login does the most harm there. The price: the job deploy_views makes the policies again, so
+      #   every run of it gives an email on the next day. No deployment yesterday? Then look at query 10.
+      # - Four kinds: grants (and a new owner, who has every right), policies (and the functions they
+      #   call: a mask that returns the value hides nothing), tags, and members of our groups.
+      # - `target` is what was changed. Each action has it in another field, and three have it in JSON
+      #   text, where the colon reads a field.
+      # - Only our catalog, schemas, groups and tags. A test schema does not count.
+      # - Gotcha: these events have workspace_id 0, because they belong to the account. A filter on our
+      #   own workspace would find nothing, and the alert would never fire.
+      # - Only what succeeded (200). A refused attempt changed nothing.
+      # - Unverified: we have not seen an event for a new owner yet. Pipelines also send `owner` when they
+      #   update a table, with a field `internal`, so those are left out.
+      # Counts only: the parameters hold email addresses, and this result is sent by email.
+      # The table was about an hour behind on 2026-12-29, so yesterday (a day in UTC) is complete.
+      # Exam §4: system tables (audit), alerts on security. Exam §6: auditing.
+      query_text: |
+        WITH events AS (
+          SELECT
+            CASE
+              WHEN action_name = 'updatePermissions' OR (
+                action_name IN ('updateCatalog', 'updateSchema', 'updateTables')
+                AND map_contains_key(request_params, 'owner')
+                AND NOT map_contains_key(request_params, 'internal')) THEN 'grant'
+              WHEN action_name IN ('createPolicy', 'updatePolicy', 'deletePolicy',
+                'createFunction', 'deleteFunction') THEN 'policy'
+              WHEN action_name ILIKE '%Tag%Assignment%' AND action_name RLIKE '^(create|[uU]pdate|delete)'
+                OR action_name IN ('createTagPolicy', 'updateTagPolicy', 'deleteTagPolicy') THEN 'tag'
+              WHEN action_name IN ('addPrincipalToGroup', 'addPrincipalsToGroup',
+                'removePrincipalFromGroup', 'removePrincipalsFromGroup',
+                'createGroup', 'removeGroup') THEN 'group'
+            END AS kind,
+            coalesce(
+              request_params.securable_full_name,
+              request_params.on_securable_fullname,
+              request_params.full_name_arg,
+              request_params.name_arg,
+              request_params.policy_info:on_securable_fullname::STRING,
+              request_params.tag_assignment:entity_name::STRING,
+              request_params.function_info:catalog_name::STRING
+                || '.' || request_params.function_info:schema_name::STRING) AS target,
+            request_params.targetGroupName AS group_name,
+            coalesce(request_params.tag_key, request_params.tag_policy:tag_key::STRING) AS tag_key
+          FROM system.access.audit
+          WHERE event_date = current_date() - INTERVAL 1 DAY
+            AND service_name IN ('unityCatalog', 'accounts', 'tagging')
+            AND response.status_code = 200)
+        SELECT
+          count(*) AS changes,
+          count_if(kind = 'grant') AS grants,
+          count_if(kind = 'policy') AS policies,
+          count_if(kind = 'tag') AS tags,
+          count_if(kind = 'group') AS groups
+        FROM events
+        WHERE kind IS NOT NULL AND (
+          target = '${var.catalog}'
+          OR (split_part(target, '.', 1) = '${var.catalog}' AND split_part(target, '.', 2) IN (
+            '${var.landing_schema}', '${var.bronze_schema}', '${var.quarantine_schema}',
+            '${var.silver_schema}', '${var.gold_schema}', '${var.governance_schema}'))
+          OR startswith(group_name, '${var.group_prefix}_')
+          OR tag_key IN ('data_class', 'row_scope'))
+      evaluation:
+        source: {name: changes}
+        comparison_operator: GREATER_THAN
+        threshold:
+          value: {double_value: 0}
+        empty_result_state: ERROR   # the query always returns one row
+      custom_summary: "{{ALERT_NAME}}"
+      custom_description: |
+        Yesterday, someone changed who may see what: {{QUERY_RESULT_TABLE}}
+        Was there a deployment, or did you do this? Then nothing is wrong.
+        If not, query 10 in src/explorations/monitoring.sql shows who changed what.
       schedule:
         pause_status: PAUSED
         quartz_cron_schedule: "0 0 7 * * ?"

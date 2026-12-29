@@ -113,12 +113,35 @@ def test_query_alert_sends_counts_only():
     assert "client_application IS DISTINCT FROM 'Databricks CLI'" in query
 
 
-# Proves that the query check runs after check_dbus, also when that one failed. Next to it, it could
-# be one task too many for Free Edition.
-def test_query_check_follows_the_dbu_check():
-    task = TASKS["check_queries"]
-    assert [d["task_key"] for d in task["depends_on"]] == ["check_dbus"]
+# Proves that the checks that need no load run one after the other, also when the one before failed.
+# Next to each other, they could be more tasks than Free Edition allows.
+@pytest.mark.parametrize(
+    ("name", "before"), [("check_queries", "check_dbus"), ("check_security", "check_queries")]
+)
+def test_checks_without_a_load_run_in_a_row(name, before):
+    task = TASKS[name]
+    assert [d["task_key"] for d in task["depends_on"]] == [before]
     assert task["run_if"] == "ALL_DONE"
+
+
+SECURITY = MONITORING["alerts"]["security_changes"]["query_text"]
+
+
+# Proves that the email says how many rules changed, but not for whom: the parameters of a grant and
+# the identity are email addresses. Only the last SELECT decides what is sent.
+def test_security_alert_sends_counts_only():
+    sent = SECURITY.rsplit("SELECT", 1)[1].split("FROM")[0]
+    columns = [line.strip().rstrip(",") for line in sent.strip().splitlines()]
+    assert columns and all(column.startswith(("count(*)", "count_if(")) for column in columns)
+    assert "user_identity" not in SECURITY
+
+
+# Proves two ways in which the alert could be silent without an error. The events belong to the
+# account, so a filter on our workspace finds nothing. And a new governed tag must be in the query.
+def test_security_alert_misses_no_events():
+    assert "workspace_id" not in SECURITY
+    tags = yaml.safe_load((ROOT / "config" / "governance.yml").read_text())["tags"]
+    assert all(f"'{tag}'" in SECURITY for tag in tags)
 
 
 # Proves that each kind of feed has its own rule for the keys that silver should have.

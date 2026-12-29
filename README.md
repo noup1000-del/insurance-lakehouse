@@ -2,7 +2,7 @@
 
 A portfolio project on Databricks Free Edition: three insurance entities with different source systems, brought together in one lakehouse. All data is synthetic.
 
-**Status:** landing, bronze, the quality gate, silver and gold (star schema, KPI table and metric view) work in dev, with a daily job that loads, checks and sends alerts. GitHub checks every pull request, including the bundle. Every column in silver and gold is classified and tagged, personal data is masked, and each entity sees only its own rows in gold. The dashboard and the prod deployment are planned.
+**Status:** landing, bronze, the quality gate, silver and gold (star schema, KPI table and metric view) work in dev, with a daily job that loads, checks and sends alerts. GitHub checks every pull request, including the bundle. Every column in silver and gold is classified and tagged, personal data is masked, and each entity sees only its own rows in gold and its own tables in silver. The dashboard and the prod deployment are planned.
 
 | Read | For |
 |---|---|

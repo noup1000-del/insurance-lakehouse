@@ -20,11 +20,13 @@ import pytest
 
 from common.domains import load_domains
 from governance import classification as c
+from governance.grants import silver_readers_of
 from governance.policies import policies
 
 pytestmark = pytest.mark.data
 CONFIG = Path(__file__).parents[2] / "config"
-GOVERNANCE = c.load_governance(CONFIG, load_domains(CONFIG / "domains.yml"))
+SOURCES = load_domains(CONFIG / "domains.yml")
+GOVERNANCE = c.load_governance(CONFIG, SOURCES)
 LAYERS = ("silver", "gold")
 
 
@@ -74,7 +76,8 @@ def test_tags_are_governed():
 
 
 # Proves that nobody else has rights, at any level: catalog, schema or table. A right on the catalog
-# would be inherited by bronze, quarantine and the erasure log.
+# would be inherited by bronze, quarantine and the erasure log. In silver, each group has only its
+# own tables, and no SELECT on the schema, which the tables of another entity would inherit.
 def test_only_our_groups_have_rights(spark, bundle_vars, schemas, our_groups):
     catalog = bundle_vars["catalog"]
     owner = spark.sql("SELECT current_user()").first()[0]
@@ -96,11 +99,13 @@ def test_only_our_groups_have_rights(spark, bundle_vars, schemas, our_groups):
         for row in found
         if row.grantee != owner and not row.object.startswith("information_schema")
     }
-    readers = {g for g in our_groups if g.endswith("_silver_readers")}
+    prefix = bundle_vars["group_prefix"]
     expected = {(group, "catalog", "USE CATALOG") for group in our_groups}
-    for layer, groups in (("silver", readers), ("gold", our_groups - readers)):
-        for group in groups:
-            expected |= {(group, schemas[layer], right) for right in ("USE SCHEMA", "SELECT")}
+    for group in our_groups - {f"{prefix}_silver_readers"}:
+        expected |= {(group, schemas["gold"], right) for right in ("USE SCHEMA", "SELECT")}
+    for table, name in silver_readers_of(GOVERNANCE, [s.entity for s in SOURCES]).items():
+        expected.add((f"{prefix}_{name}", schemas["silver"], "USE SCHEMA"))
+        expected.add((f"{prefix}_{name}", f"{schemas['silver']}.{table}", "SELECT"))
     assert {(g, o, p.replace("_", " ")) for g, o, p in others} == expected
 
 

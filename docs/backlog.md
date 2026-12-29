@@ -16,6 +16,14 @@ Decisions and work that are planned but not started.
 - **`silver.claim_status_versions`:** the job must load it after the deletes in the claims histories, and check, purge and `VACUUM` it like the other silver tables ([ADR 0003](adr/0003-right-to-erasure.md), section 8).
 - **Gold must switch to the erasure log first.** Gold leaves out erased people by the requests in `bronze.checked_events` ([ADR 0006](adr/0006-gold.md), section 1). The job removes a request from bronze when it is closed ([ADR 0003](adr/0003-right-to-erasure.md), section 3), and that filter then no longer knows the person. So before the job may remove any request, gold must filter on `governance.erasure_log`, with the same keyed hash as silver. Until then, a request may not be removed.
 
+## Pipeline split (ADR 0010)
+
+Proposed, not decided: gold in a pipeline of its own. ADR 0010 is written after the test.
+
+- **Test on 2026-12-31.** The schemas dropped on 2026-12-28 no longer count then, so we expect about 138 tables. The test adds about 15, in a temporary schema.
+- **Check the count first**, and stop if the test would bring it above 480. The quota API only counts again after something was created, so an old number can still say 466: look at `last_refreshed_at`.
+- **Before the first prod deploy.** Prod then starts with two pipelines, and no table has to move there.
+
 ## CI/CD
 
 - **Rotate the service principal secrets** ([ADR 0007](adr/0007-ci-cd.md)). Write the expiry date of each secret here when it is created, and replace it at least two weeks earlier: create a new one, store it in GitHub, run the workflow, and only then delete the old one. `ci-validate`: expires on **2027-06-25**, so replace it before 2027-06-11. `prod-deploy`: not created yet. Databricks also [deletes a secret that is not used for 90 days](https://docs.databricks.com/aws/en/dev-tools/auth/oauth-m2m), so after a quiet period the login can fail earlier.
@@ -26,13 +34,12 @@ Decisions and work that are planned but not started.
 
 All planned objectives, and the order in which we build them, are in the [exam coverage](exam-coverage.md). Agreed on how to build these:
 
-- **ABAC masks and row filters:** built ([ADR 0009](adr/0009-access-and-masking.md)). Not decided: the silver tables per entity have no row filter, so before `silver_readers` gets members, decide whether one entity may read the masked rows of another. The service principal `governance-test` is still there for it, without a secret or rights. Delete it when the governance package is done.
+- **ABAC masks and row filters:** built ([ADR 0009](adr/0009-access-and-masking.md)). The silver tables per entity have rights per table instead of a row filter (decision 8). The service principal `governance-test` is still there for tests, without a secret or rights. Delete it when the governance package is done.
 - **Loss code:** `loss_code` in the silver claims and in `claim_events` has a column mask, except for General, because for health claims it is a diagnosis. Gold already leaves it out ([ADR 0006](adr/0006-gold.md), section 1).
 - **`ai_query`:** the generator must first add a claim description. Test it inside the pipeline before that. Tested by hand on 2026-12-27: it works on the SQL warehouse, and six invented claims were classified correctly.
   - `databricks-meta-llama-3-1-8b-instruct` is still listed, but is refused as deprecated.
   - With `failOnError => false`, the answer is in the field `result`, not `response`.
   - Models answer `Motor`, `motor` or `Motor.`: clean the answer, or use `ai_classify`, which returned exactly the given labels.
-- **Security alert:** the last part of the alert objective in exam §4, for example on a changed grant. The next step of the governance package.
 
 ## Cost
 
@@ -44,6 +51,7 @@ Not decided:
 
 Free Edition allows 500 tables in the metastore, and we cannot raise it. How it counts, and the rules: [ADR 0001](adr/0001-naming-convention.md#the-limit-of-500-tables). Prod adds 122. Ways to stay below it, in this order:
 
+- **No test in a temporary schema that would bring the count above 480** (agreed on 2026-12-29, when it was 466).
 - **Fewer test schemas on one day.** One run of the silver tests makes about 100 objects. Deploy to prod on a day without them.
 - **Remove `erasure_test`** after the VACUUM check: 16 fewer.
 - **Only if it is still too tight: one quarantine table** with the source as a column, instead of 19 per environment. That saves 36 per environment, but changes [ADR 0004](adr/0004-quarantine-and-snapshots.md), and a full refresh of one source is then no longer possible.

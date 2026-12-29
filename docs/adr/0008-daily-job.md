@@ -17,7 +17,7 @@ flowchart LR
     waiting --> complete{"all_days_loaded?"}
     complete -->|yes| ratio["check_claims_ratio<br/>alert"]
     load --> ratio
-    dbus["check_dbus<br/>alert"] --> queries["check_queries<br/>alert"]
+    dbus["check_dbus<br/>alert"] --> queries["check_queries<br/>alert"] --> security["check_security<br/>alert"]
 ```
 
 It is defined in [monitoring.yml](../../resources/monitoring.yml).
@@ -33,6 +33,7 @@ It is defined in [monitoring.yml](../../resources/monitoring.yml).
 | Claims ratio above `claims_ratio_limit` (100%) | Email | A signal for the business. The load is fine |
 | More DBUs yesterday than `daily_dbu_limit` (50), without free Genie usage | Email | A signal about cost |
 | Yesterday, a query on the warehouse took longer than `slow_query_seconds` (60), or more than `failed_query_limit` (10) failed | Email | A signal about the use of the warehouse |
+| Yesterday, somebody changed a grant, policy, tag or group | Email | It can be a deployment, or somebody who opens data ([ADR 0009](0009-access-and-masking.md)) |
 
 - **The claims ratio alert is not the 20–100% check** in the data tests. That one only tests whether the *generated* data is plausible. This one is for real use, where a bad month above 100% is possible and worth an email.
 - **The size check (added 2026-12-28) compares with the last accepted run**, not simply the previous one. Otherwise a second bad run would compare empty with empty, and pass. It also runs after a failed load. The counts are in `governance.gold_sizes`.

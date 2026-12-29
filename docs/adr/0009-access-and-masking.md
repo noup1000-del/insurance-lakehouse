@@ -1,6 +1,6 @@
 # ADR 0009: access, column masks and row filters
 
-- **Status:** Accepted. Tested on 2026-12-28 with a small copy of our pipeline. In dev, the tags, grants, masks and row filters are built; the security alert is not
+- **Status:** Accepted. Tested on 2026-12-28 with a small copy of our pipeline. In dev, the tags, grants, masks, row filters and the security alert are built. Decision 8 was added on 2026-12-29
 - **Date:** 2026-12-28
 
 ## Context
@@ -29,7 +29,20 @@ The [docs](https://docs.databricks.com/aws/en/data-governance/unity-catalog/abac
 4. **The filter lets the entity `Unknown` through.** The unknown members (-1) have that value. Without them, a fact with an unknown customer would disappear from a join.
 5. **The mask on the loss code looks at the entity of the row** in `silver.claim_events`. For General it is a cause of loss, and stays readable.
 6. **Tags come from `config/governance.yml`, and a test compares them with the tables.** First the tags and the test, then the policies, and only then the members of the groups: a forgotten tag shows the data without any error.
-7. **Rights per schema, to groups, and never on the whole catalog** (`USE CATALOG` alone gives no data). `SELECT` on a schema also counts for tables that are made later.
+7. **Rights per schema, to groups, and never on the whole catalog** (`USE CATALOG` alone gives no data). `SELECT` on a schema also counts for tables that are made later. Silver is the exception: decision 8.
+8. **Silver tables per entity: rights per table, no row filter** (2026-12-29). Each entity group gets `SELECT` only on the tables of its own entity. The row filter is only for the shared tables.
+
+### Why no row filter on the silver tables per entity
+
+`life_customers` holds one entity, and has no column `entity`. With `SELECT` on the whole schema, an analyst of Life could read the masked rows of General.
+
+| | Approach | Assessment |
+|---|---|---|
+| A | Add a column `entity` to all 24 tables, for the row filter | The same value in every row, only for the filter. A forgotten tag shows every row, without an error |
+| **B** | **`SELECT` per table, to the group of the entity** | The boundary is the table itself. A forgotten grant gives an error and no data |
+
+- **A filter is for rows of different owners in one table.** Here the whole table has one owner, so a grant says the same with less.
+- **The trade-off:** the bundle can only give rights on a schema, so the job `deploy_views` gives these. A new table has no reader until that job has run.
 
 ## What is built
 
@@ -66,19 +79,26 @@ They are tagged but not masked: gold needs the first group for analysis, and wit
 - **One tag value per mask.** Two masks that match the same column are refused. That is why `claim_events.loss_code` has its own class.
 - **The filter works on every table with the tag**, so in silver not only on `claim_events`, but also on `claim_status_versions` and `conversion_failures`.
 - **The functions are in `governance`,** where readers have no rights. The policies work anyway (tested).
-- **Not covered: the silver tables per entity.** `silver_readers` can read `general_customers` with masks, whatever their entity is. The row filter needs a column `entity`, which these tables do not have.
+- **The silver tables per entity have masks, but no row filter:** decision 8.
 
 **Grants.** Reading only, on two schemas. The groups still have no members.
 
-| Group, after `insurance_<target>_` | Schema | Will see |
+| Group, after `insurance_<target>_` | `gold` | `silver`, with masks |
 |---|---|---|
-| `life`, `syariah`, `general` | `gold` | Their own entity |
-| `all_entities` | `gold` | All entities |
-| `silver_readers` | `silver` | Masked personal data. The shared tables only for the entity of a second group |
+| `life`, `syariah`, `general` | All tables, only the rows of their entity | The 8 tables of their entity |
+| `all_entities` | All tables, all rows | Nothing |
+| `silver_readers` | Nothing | The 3 shared tables, only the rows of the entity of a second group |
 
-- **The bundle holds the grants**, but not the groups, the governed tags and `USE CATALOG`: those belong to the account or to a catalog made by hand. [setup_access.py](../../scripts/setup_access.py) creates them, before the first deployment.
+- **[grants.py](../../src/governance/grants.py) derives the rights in silver** from `governance.yml`: a table with a column `entity` is shared, any other must start with the name of an entity. A table that fits neither stops the job.
+- **The bundle holds the grants on schemas**, but not the groups, the governed tags and `USE CATALOG`: those belong to the account or to a catalog made by hand. [setup_access.py](../../scripts/setup_access.py) creates them, before the first deployment.
 
 **Size check.** A lost exemption empties gold without an error in gold itself. So the daily job counts every gold table ([ADR 0008](0008-daily-job.md), decision 1).
+
+**Security alert.** `security_changes` in [monitoring.yml](../../resources/monitoring.yml) sends an email when somebody changed the access rules yesterday: a grant or an owner, a policy or its function, a tag, or a member of a group.
+
+- **It reads the audit log.** All these events arrive there, about an hour late (2026-12-29). They have `workspace_id` 0, so a filter on our own workspace would find nothing.
+- **Nobody is left out**, also not the identity that deploys: it has the most rights. The price is an email on the day after every run of `deploy_views`, which makes the policies again.
+- **Counts only.** The details hold email addresses: query 10 of [monitoring.sql](../../src/explorations/monitoring.sql) shows them.
 
 ## Proof
 
@@ -110,6 +130,14 @@ They are tagged but not masked: gold needs the first group for analysis, and wit
 
 **On the real silver and gold**, with `governance-test` in the groups `life` and `silver_readers` for some minutes: 21 of 21 checks. The reader saw only Life in every fact, KPI and shared table, only masked values in silver, lost no facts in a join, and could not open bronze, quarantine or governance. The next load, with the policies in place, kept the same number of rows in every gold table.
 
+**Rights per table and the security alert**, on 2026-12-29 on the real silver, without new tables: 9 of 9 checks.
+
+| Case | Result |
+|---|---|
+| `governance-test` in `life` | Reads `life_customers`, masked. Refused: a table of General, one of Syariah, and two shared tables |
+| Also in `silver_readers` | `claim_events` with only Life, after 5 minutes. Tables of General and Syariah are still refused |
+| Security alert over 2026-12-28, the day we built the masks | `TRIGGERED`: 182 changes, of all four kinds. Changes in test schemas are not counted |
+
 ## Consequences
 
 - **In dev, the developer never sees a mask.** Every test of a mask needs the second identity.
@@ -119,7 +147,8 @@ They are tagged but not masked: gold needs the first group for analysis, and wit
 
 ## To check while building
 
-- Which events the audit log has for a changed grant, tag or policy, for the security alert. Less than half an hour after the test, only some of ours had arrived.
+- Whether a new owner appears in the audit log as the security alert expects. The other changes are tested with real events, this one is not.
+- Whether a grant on a table survives a full refresh, as tags do. If not, readers get an error until `deploy_views` runs again.
 - `VACUUM` on a table with a policy, before the erasure job.
 - Data Classification on Free Edition, and what it costs.
 
