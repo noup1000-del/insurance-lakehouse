@@ -18,6 +18,10 @@ resources:
       schema: ${resources.schemas.bronze.name}
       # Databricks chooses and scales the compute. Free Edition has no other option.
       serverless: true
+      # When the bundle deletes this pipeline, for example because its key changed, its tables stay. The
+      # docs contradict each other about the default, so we do not depend on it (ADR 0010).
+      # Gotcha: a delete uses the value of the last deployment, not the one in this file.
+      cascade_on_destroy: false
       # Triggered: load what is new, then stop. `true` would keep running and use quota all day.
       # Exam §5: cost (triggered versus continuous).
       continuous: false
