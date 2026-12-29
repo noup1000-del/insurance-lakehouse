@@ -41,7 +41,7 @@ We found no option that turns off the guessing for CSV, and a raw layer must not
 
 ## Decision 3: one pipeline for bronze, silver and gold
 
-This stays within the Free Edition limit. The documentation does not define "pipeline type", so we assume that all our pipelines count as the same type. The trade-off is that the layers cannot be deployed separately, although a run can be limited to selected tables.
+This stays within the Free Edition limit. The documentation does not define "pipeline type", so we assume that all our pipelines count as the same type. The trade-off is that the layers cannot be deployed separately, although a run can be limited to selected tables. [ADR 0010](0010-pipeline-split.md) proposes to replace this decision with one pipeline per layer.
 
 ## Decision 4: landing files are kept
 

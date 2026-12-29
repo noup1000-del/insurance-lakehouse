@@ -16,13 +16,12 @@ Decisions and work that are planned but not started.
 - **`silver.claim_status_versions`:** the job must load it after the deletes in the claims histories, and check, purge and `VACUUM` it like the other silver tables ([ADR 0003](adr/0003-right-to-erasure.md), section 8).
 - **Gold must switch to the erasure log first.** Gold leaves out erased people by the requests in `bronze.checked_events` ([ADR 0006](adr/0006-gold.md), section 1). The job removes a request from bronze when it is closed ([ADR 0003](adr/0003-right-to-erasure.md), section 3), and that filter then no longer knows the person. So before the job may remove any request, gold must filter on `governance.erasure_log`, with the same keyed hash as silver. Until then, a request may not be removed.
 
-## Pipeline split (ADR 0010)
+## Pipeline split
 
-Proposed, not decided: gold in a pipeline of its own. ADR 0010 is written after the test.
+[ADR 0010](adr/0010-pipeline-split.md) proposes three pipelines: bronze with the gate, silver, and gold. Not decided, and nothing is built.
 
-- **Test on 2026-12-31.** The schemas dropped on 2026-12-28 no longer count then, so we expect about 138 tables. The test adds about 15, in a temporary schema.
-- **Check the count first**, and stop if the test would bring it above 480. The quota API only counts again after something was created, so an old number can still say 466: look at `last_refreshed_at`.
-- **Before the first prod deploy.** Prod then starts with two pipelines, and no table has to move there.
+- **Test on 2026-12-31**, about 20 tables in a temporary schema. Check the count first, and stop if the test would bring it above 480.
+- **Decide before the first prod deploy.** Prod is empty, so it can start with three pipelines without moving a table.
 
 ## CI/CD
 

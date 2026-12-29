@@ -71,7 +71,7 @@ Added on 2026-12-28. Dev and prod share one metastore, and Free Edition allows *
 | **Total** | **466** |
 
 - **Not counted:** `information_schema`, `system`, `samples`, and tables dropped one by one, even while `UNDROP` still works.
-- **A dropped schema stops counting after a while.** Schemas dropped 2 hours earlier still counted, schemas dropped 22 hours earlier did not. We have not measured the exact moment.
+- **A dropped schema stops counting after a while.** Schemas dropped 2 hours earlier still counted, schemas dropped 19 hours earlier did not: on 2026-12-29 at 14:20 UTC the count was back at 138, exactly the objects that exist. We have not measured the exact moment.
 - **Every streaming table and materialized view counts twice.** What you see has no files of its own: it points to a hidden Delta table `__materialization_mat_...` that holds the data. So the data is there once, but Unity Catalog has two objects. Silver has one `MANAGED` table more than streaming tables, because `conversion_failures` is a materialized view.
 
 **What prod adds:** 122 objects, so 260 for dev and prod together. That fits, but not on a day with many tests: on 2026-12-28 it would have been 588.
